@@ -1225,7 +1225,7 @@ function setLayout(mode: LayoutMode): void {
   const isAdmOpen = localStorage.getItem(ADM_KEY) === '1';
 
   if (mode === 'admin') {
-    ws.style.gridTemplateColumns = '1fr';
+    ws.style.gridTemplateColumns = 'minmax(0, 1fr)';
     mobCol.classList.add('hidden');
     adminLock.classList.toggle('hidden', isAdmOpen);
     adminPanel.classList.toggle('hidden', !isAdmOpen);
@@ -1387,14 +1387,11 @@ function renderHoy(): void {
     return { emp, mk, anchorDate, isOvernight: Boolean(overnight) };
   });
 
-  const maxExtra = resolved.reduce((mx, r) => Math.max(mx, r.mk?.extraPunches?.length || 0), 0);
+  const hasAnyExtra = resolved.some((r) => (r.mk?.extraPunches?.length || 0) > 0);
 
   if (headRow) {
-    let extraCols = '';
-    for (let i = 0; i < maxExtra; i++) {
-      extraCols += `<th style="color:#b45309">Ent. Extra ${i + 1}</th><th style="color:#b45309">Sal. Extra ${i + 1}</th>`;
-    }
-    headRow.innerHTML = `<th>Empleado</th><th>C.I.</th><th>Sector</th><th>Ent. 1</th><th>Sal. 2</th><th>Ent. 3</th><th>Sal. 4</th>${extraCols}<th>Normales</th><th>Extras</th>`;
+    const extraTh = hasAnyExtra ? `<th style="color:#b45309">Marcas Adic. (5ª+)</th>` : '';
+    headRow.innerHTML = `<th>Empleado</th><th>C.I.</th><th>Sector</th><th>Ent. 1</th><th>Sal. 2</th><th>Ent. 3</th><th>Sal. 4</th>${extraTh}<th>Normales</th><th>Extras</th>`;
   }
 
   const rows = resolved.map(({ emp, mk, anchorDate, isOvernight }) => {
@@ -1412,13 +1409,20 @@ function renderHoy(): void {
 
     const ts = mk?.punchTs || {};
     const extras = Array.isArray(mk?.extraPunches) ? mk.extraPunches : [];
-    let extraCells = '';
-    for (let i = 0; i < maxExtra; i++) {
-      const pair = extras[i];
-      const inTxt = formatTimeWithNextDayTag(pair?.in, pair?.inTs, anchorDate);
-      const outTxt = formatTimeWithNextDayTag(pair?.out, pair?.outTs, anchorDate);
-      extraCells += `<td style="color:#b45309;font-weight:${pair?.in ? '700' : '400'}">${escapeHtml(inTxt)}</td>`;
-      extraCells += `<td style="color:#b45309;font-weight:${pair?.out ? '700' : '400'}">${escapeHtml(outTxt)}</td>`;
+    let extraCellHtml = '';
+    if (hasAnyExtra) {
+      if (extras.length === 0) {
+        extraCellHtml = `<td style="color:#94a3b8">—</td>`;
+      } else {
+        const chips = extras
+          .map((pair, i) => {
+            const inTxt = formatTimeWithNextDayTag(pair?.in, pair?.inTs, anchorDate);
+            const outTxt = formatTimeWithNextDayTag(pair?.out, pair?.outTs, anchorDate);
+            return `<span class="cal-extra-chip"><span class="cal-extra-tag">E${4 + i * 2 + 1}</span>${escapeHtml(inTxt)} → <span class="cal-extra-tag">S${4 + i * 2 + 2}</span>${escapeHtml(outTxt)}</span>`;
+          })
+          .join('');
+        extraCellHtml = `<td><div class="cal-extras-wrap">${chips}</div></td>`;
+      }
     }
 
     return `<tr>
@@ -1429,16 +1433,16 @@ function renderHoy(): void {
       <td>${escapeHtml(formatTimeWithNextDayTag(mk?.s2, ts.s2, anchorDate))}</td>
       <td>${escapeHtml(formatTimeWithNextDayTag(mk?.e3, ts.e3, anchorDate))}</td>
       <td>${escapeHtml(formatTimeWithNextDayTag(mk?.s4, ts.s4, anchorDate))}</td>
-      ${extraCells}
-      <td>${fmtHMS(normSec)}</td>
-      <td style="color:#2563eb;font-weight:700">${fmtHMS(extSec)}</td>
+      ${extraCellHtml}
+      <td style="white-space:nowrap">${fmtHMS(normSec)}</td>
+      <td style="color:#2563eb;font-weight:700;white-space:nowrap">${fmtHMS(extSec)}</td>
     </tr>`;
   });
 
   if (countEl) countEl.textContent = `${t} • Presentes: ${present} / ${state.employees.length}`;
   body.innerHTML = rows.length
     ? rows.join('')
-    : `<tr><td colspan="${9 + maxExtra * 2}" style="text-align:center;color:#64748b;padding:18px">Sin funcionarios registrados aún. Crea uno en Empleados o desde el celular.</td></tr>`;
+    : `<tr><td colspan="${hasAnyExtra ? 10 : 9}" style="text-align:center;color:#64748b;padding:18px">Sin funcionarios registrados aún. Crea uno en Empleados o desde el celular.</td></tr>`;
 }
 
 // === Admin Tab 3: Empleados (Separado y Desplegable) ===
@@ -3391,17 +3395,11 @@ function renderCal(): void {
   const today = todayStr();
   const yesterday = shiftDateStr(today, -1);
 
-  const maxExtra = dates.reduce((mx, d) => {
-    const mk = state.marks[makeMarkDocId(emp.id, d)];
-    return Math.max(mx, mk?.extraPunches?.length || 0);
-  }, 0);
+  const hasAnyExtra = dates.some((d) => (state.marks[makeMarkDocId(emp.id, d)]?.extraPunches?.length || 0) > 0);
 
   if (headRow) {
-    let extraThs = '';
-    for (let i = 0; i < maxExtra; i++) {
-      extraThs += `<th style="color:#b45309">Ent. Extra ${i + 1}</th><th style="color:#b45309">Sal. Extra ${i + 1}</th>`;
-    }
-    headRow.innerHTML = `<th>Fecha</th><th>Estado</th><th>Ent. 1</th><th>Sal. 2</th><th>Ent. 3</th><th>Sal. 4</th>${extraThs}<th>Normales</th><th>Extras</th><th>Total</th>`;
+    const extraTh = hasAnyExtra ? `<th style="color:#b45309">Marcas Adic. (5ª+)</th>` : '';
+    headRow.innerHTML = `<th>Fecha</th><th>Estado</th><th>Ent. 1</th><th>Sal. 2</th><th>Ent. 3</th><th>Sal. 4</th>${extraTh}<th>Normales</th><th>Extras</th><th>Total</th>`;
   }
 
   let totNorm = 0;
@@ -3410,12 +3408,11 @@ function renderCal(): void {
   let closedDays = 0;
   let openDays = 0;
 
-  const renderSlotCell = (
+  const renderSlotInlineContent = (
     dateStr: string,
     slot: MarkSlot,
     currentVal?: string,
-    punchTsMs?: number,
-    isExtraCol = false
+    punchTsMs?: number
   ): string => {
     const isEditing =
       activeCalEdit &&
@@ -3425,25 +3422,27 @@ function renderCal(): void {
 
     if (isEditing) {
       const safeVal = currentVal && /^\d{2}:\d{2}:\d{2}$/.test(currentVal) ? currentVal : '';
-      return `<td>
-        <span class="cal-inline-edit">
-          <input id="calInlineTimeInput" type="time" step="1" value="${escapeHtml(safeVal)}" class="cal-time-in"/>
-          <button type="button" class="cal-mini-btn btn-ok" data-cal-save="1" title="Guardar">✓</button>
-          <button type="button" class="cal-mini-btn btn-warn" data-cal-clear="1" title="Borrar hora">🗑</button>
-          <button type="button" class="cal-mini-btn btn-out" data-cal-cancel="1" title="Cancelar">✕</button>
-        </span>
-      </td>`;
+      return `<span class="cal-inline-edit">
+        <input id="calInlineTimeInput" type="time" step="1" value="${escapeHtml(safeVal)}" class="cal-time-in"/>
+        <button type="button" class="cal-mini-btn btn-ok" data-cal-save="1" title="Guardar">✓</button>
+        <button type="button" class="cal-mini-btn btn-warn" data-cal-clear="1" title="Borrar hora">🗑</button>
+        <button type="button" class="cal-mini-btn btn-out" data-cal-cancel="1" title="Cancelar">✕</button>
+      </span>`;
     }
 
     const displayVal = formatTimeWithNextDayTag(currentVal, punchTsMs, dateStr);
-    const extraStyle = isExtraCol && currentVal ? ' style="color:#b45309;font-weight:700"' : '';
-    return `<td${extraStyle}>
-      <span class="cal-cell">
-        <span>${escapeHtml(displayVal)}</span>
-        <button type="button" class="cal-edit-ico no-print" data-cal-edit="${escapeHtml(dateStr)}|${slot}" title="Editar ${escapeHtml(getSlotDisplayName(slot))} (HH:MM:SS)">✎</button>
-      </span>
-    </td>`;
+    return `<span class="cal-cell">
+      <span>${escapeHtml(displayVal)}</span>
+      <button type="button" class="cal-edit-ico no-print" data-cal-edit="${escapeHtml(dateStr)}|${slot}" title="Editar ${escapeHtml(getSlotDisplayName(slot))} (HH:MM:SS)">✎</button>
+    </span>`;
   };
+
+  const renderSlotCell = (
+    dateStr: string,
+    slot: MarkSlot,
+    currentVal?: string,
+    punchTsMs?: number
+  ): string => `<td>${renderSlotInlineContent(dateStr, slot, currentVal, punchTsMs)}</td>`;
 
   const rows = dates.map((d) => {
     const mk = state.marks[makeMarkDocId(emp.id, d)];
@@ -3461,31 +3460,42 @@ function renderCal(): void {
     totExt += extSec;
 
     const statusHtml = isClosed
-      ? `<span class="pill-blue">✅ Liquidado</span>`
+      ? `<span class="pill-blue">✅ Liq.</span>`
       : `<span class="pill-ok">🟢 Activa</span>`;
     const rowBg = workedSec > 0 ? '' : ' style="color:#94a3b8"';
     const nightTag = crossedMidnight ? ' <span title="Turno nocturno cruzó medianoche">🌙</span>' : '';
     const ts = mk?.punchTs || {};
     const extras = Array.isArray(mk?.extraPunches) ? mk.extraPunches : [];
 
-    let extraCells = '';
-    for (let i = 0; i < maxExtra; i++) {
-      const pair = extras[i];
-      extraCells += renderSlotCell(d, `ex_${i}_in`, pair?.in, pair?.inTs, true);
-      extraCells += renderSlotCell(d, `ex_${i}_out`, pair?.out, pair?.outTs, true);
+    let extraCellHtml = '';
+    if (hasAnyExtra) {
+      if (extras.length === 0) {
+        extraCellHtml = `<td style="color:#94a3b8">—</td>`;
+      } else {
+        const chips = extras
+          .map((pair, i) => {
+            const inSlot: MarkSlot = `ex_${i}_in`;
+            const outSlot: MarkSlot = `ex_${i}_out`;
+            const inHtml = renderSlotInlineContent(d, inSlot, pair?.in, pair?.inTs);
+            const outHtml = renderSlotInlineContent(d, outSlot, pair?.out, pair?.outTs);
+            return `<span class="cal-extra-chip"><span class="cal-extra-tag">E${4 + i * 2 + 1}</span>${inHtml}<span style="color:#d97706">/</span><span class="cal-extra-tag">S${4 + i * 2 + 2}</span>${outHtml}</span>`;
+          })
+          .join('');
+        extraCellHtml = `<td><div class="cal-extras-wrap">${chips}</div></td>`;
+      }
     }
 
     return `<tr${rowBg}>
-      <td>${escapeHtml(d)}${nightTag}</td>
+      <td style="white-space:nowrap">${escapeHtml(d)}${nightTag}</td>
       <td>${statusHtml}</td>
       ${renderSlotCell(d, 'e1', mk?.e1, ts.e1)}
       ${renderSlotCell(d, 's2', mk?.s2, ts.s2)}
       ${renderSlotCell(d, 'e3', mk?.e3, ts.e3)}
       ${renderSlotCell(d, 's4', mk?.s4, ts.s4)}
-      ${extraCells}
-      <td>${fmtHMS(normSec)}</td>
-      <td style="color:#2563eb;font-weight:700">${fmtHMS(extSec)}</td>
-      <td><strong>${fmtHMS(workedSec)}</strong></td>
+      ${extraCellHtml}
+      <td style="white-space:nowrap">${fmtHMS(normSec)}</td>
+      <td style="color:#2563eb;font-weight:700;white-space:nowrap">${fmtHMS(extSec)}</td>
+      <td style="white-space:nowrap"><strong>${fmtHMS(workedSec)}</strong></td>
     </tr>`;
   });
 
