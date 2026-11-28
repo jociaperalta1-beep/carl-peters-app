@@ -113,10 +113,24 @@ const MASTER_PIN = '5722677';
 const ALT_ADMIN_PIN = '2026';
 const DEFAULT_IPS_GS = 251848; // 9% del salario mínimo vigente PY (editable)
 const CACHE_KEY = 'cp_py26_cache_v3';
+const PENDING_SYNC_KEY = 'cp_py26_pending_sync_v1';
 const MOB_KEY = 'cp_py26_mob_id';
 const MOB_REMEMBERED_KEY = 'cp_py26_mob_remembered_v1';
 const ADM_KEY = 'cp_py26_adm_ok';
 const LAYOUT_KEY = 'cp_py26_layout';
+
+interface PendingEmployeePatch {
+  lastClosedDate: string;
+  carryOverBalance: number;
+  hourlyRate: number;
+  overtimePct: number;
+}
+
+interface PendingAdminSync {
+  payrolls: PayrollLiquidationDoc[];
+  clearedMarkIds: string[];
+  employeePatches: Record<string, PendingEmployeePatch>;
+}
 
 let mobRegHasIps = false;
 
@@ -274,6 +288,122 @@ function saveLocalCache(): void {
   } catch {
     // Ignore storage quota errors
   }
+}
+
+function loadPendingAdminSync(): PendingAdminSync {
+  try {
+    const raw = localStorage.getItem(PENDING_SYNC_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<PendingAdminSync>;
+      return {
+        payrolls: Array.isArray(parsed.payrolls) ? parsed.payrolls : [],
+        clearedMarkIds: Array.isArray(parsed.clearedMarkIds) ? parsed.clearedMarkIds : [],
+        employeePatches:
+          parsed.employeePatches && typeof parsed.employeePatches === 'object' ? parsed.employeePatches : {},
+      };
+    }
+  } catch {
+    // ignore corrupt pending sync
+  }
+  return { payrolls: [], clearedMarkIds: [], employeePatches: {} };
+}
+
+function savePendingAdminSync(pending: PendingAdminSync): void {
+  try {
+    localStorage.setItem(PENDING_SYNC_KEY, JSON.stringify(pending));
+  } catch {
+    // ignore storage quota
+  }
+}
+
+function unmarkClearedMarkId(markId: string): void {
+  const pending = loadPendingAdminSync();
+  if (!pending.clearedMarkIds.includes(markId)) return;
+  pending.clearedMarkIds = pending.clearedMarkIds.filter((id) => id !== markId);
+  savePendingAdminSync(pending);
+}
+
+async function hasActiveCloudAdminSilently(): Promise<boolean> {
+  const activeUser = currentUser || auth.currentUser;
+  if (!activeUser) return false;
+  currentUser = activeUser;
+  isCloudAdmin = await checkIsAdminUser(activeUser);
+  updateConnectionBadges();
+  return isCloudAdmin;
+}
+
+async function flushPendingAdminSync(): Promise<void> {
+  if (!currentUser || !isCloudAdmin) return;
+  const pending = loadPendingAdminSync();
+  const hasWork =
+    pending.payrolls.length > 0 ||
+    pending.clearedMarkIds.length > 0 ||
+    Object.keys(pending.employeePatches).length > 0;
+  if (!hasWork) return;
+
+  const remainingPayrolls: PayrollLiquidationDoc[] = [];
+  for (const p of pending.payrolls) {
+    try {
+      await setDoc(doc(db, 'payrolls', p.id), {
+        type: p.type,
+        employeeId: p.employeeId,
+        ownerUid: p.ownerUid || currentUser.uid,
+        empName: p.empName,
+        empCi: p.empCi,
+        sector: p.sector,
+        periodStart: p.periodStart,
+        periodEnd: p.periodEnd,
+        daysCount: p.daysCount,
+        normalSec: p.normalSec,
+        extraSec: p.extraSec,
+        hourlyRate: p.hourlyRate,
+        overtimePct: p.overtimePct,
+        normalSubtotal: p.normalSubtotal,
+        extraSubtotal: p.extraSubtotal,
+        previousBalance: p.previousBalance,
+        ipsDeduction: p.ipsDeduction,
+        netTotal: p.netTotal,
+        ipsApplied: p.ipsApplied,
+        summary: p.summary.slice(0, SCHEMA_LIMITS.SUMMARY_MAX),
+        createdAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, `payrolls/${p.id}`);
+      remainingPayrolls.push(p);
+    }
+  }
+
+  const remainingMarks: string[] = [];
+  for (const markId of pending.clearedMarkIds) {
+    try {
+      await deleteDoc(doc(db, 'marks', markId));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `marks/${markId}`);
+      remainingMarks.push(markId);
+    }
+  }
+
+  const remainingEmpPatches: Record<string, PendingEmployeePatch> = {};
+  for (const [empId, patch] of Object.entries(pending.employeePatches)) {
+    try {
+      await updateDoc(doc(db, 'employees', empId), {
+        lastClosedDate: patch.lastClosedDate,
+        carryOverBalance: patch.carryOverBalance,
+        hourlyRate: patch.hourlyRate,
+        overtimePct: patch.overtimePct,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `employees/${empId}`);
+      remainingEmpPatches[empId] = patch;
+    }
+  }
+
+  savePendingAdminSync({
+    payrolls: remainingPayrolls,
+    clearedMarkIds: remainingMarks,
+    employeePatches: remainingEmpPatches,
+  });
 }
 
 function getAllSectors(): string[] {
@@ -933,6 +1063,9 @@ async function attachFirestoreListeners(user: User): Promise<void> {
   detachListeners();
   isCloudAdmin = await checkIsAdminUser(user);
   updateConnectionBadges();
+  if (isCloudAdmin) {
+    void flushPendingAdminSync();
+  }
 
   // 1. Company Settings (/settings/company)
   unsubs.push(
@@ -966,10 +1099,16 @@ async function attachFirestoreListeners(user: User): Promise<void> {
   let emailEmps: EmployeeDoc[] = [];
 
   const mergeEmployees = () => {
+    const pending = loadPendingAdminSync();
     const mapById = new Map<string, EmployeeDoc>();
     for (const e of ownerEmps) mapById.set(e.id, e);
     for (const e of emailEmps) mapById.set(e.id, e);
-    state.employees = Array.from(mapById.values()).sort((a, b) => a.name.localeCompare(b.name));
+    state.employees = Array.from(mapById.values())
+      .map((e) => {
+        const patch = pending.employeePatches[e.id];
+        return patch ? { ...e, ...patch } : e;
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
     saveLocalCache();
     renderAll();
   };
@@ -1008,8 +1147,11 @@ async function attachFirestoreListeners(user: User): Promise<void> {
       marksQ,
       (snap) => {
         fbConnected = true;
+        const pending = loadPendingAdminSync();
+        const clearedSet = new Set(pending.clearedMarkIds);
         const nextMarks: Record<string, AttendanceMarkDoc> = {};
         snap.docs.forEach((d) => {
+          if (clearedSet.has(d.id)) return;
           nextMarks[d.id] = { id: d.id, ...(d.data() as Omit<AttendanceMarkDoc, 'id'>) };
         });
         state.marks = nextMarks;
@@ -1052,9 +1194,15 @@ async function attachFirestoreListeners(user: User): Promise<void> {
       payQ,
       (snap) => {
         fbConnected = true;
-        state.payrolls = snap.docs
-          .map((d) => ({ id: d.id, ...(d.data() as Omit<PayrollLiquidationDoc, 'id'>) }))
-          .sort((a, b) => b.periodEnd.localeCompare(a.periodEnd));
+        const pending = loadPendingAdminSync();
+        const payMap = new Map<string, PayrollLiquidationDoc>();
+        snap.docs.forEach((d) => {
+          payMap.set(d.id, { id: d.id, ...(d.data() as Omit<PayrollLiquidationDoc, 'id'>) });
+        });
+        for (const lp of pending.payrolls) {
+          if (!payMap.has(lp.id)) payMap.set(lp.id, lp);
+        }
+        state.payrolls = Array.from(payMap.values()).sort((a, b) => b.periodEnd.localeCompare(a.periodEnd));
         saveLocalCache();
         renderPayrollHistory();
         renderExtractos();
@@ -2243,8 +2391,10 @@ function recalcSalaryLive(): void {
 }
 
 async function liquidateAndClosePeriod(): Promise<void> {
-  if (!(await ensureCloudAdminSession('liquidar y cerrar períodos'))) return;
-  if (!currentUser) return;
+  if (localStorage.getItem(ADM_KEY) !== '1') {
+    showToast('Desbloquea el Panel Administrador primero', 'err');
+    return;
+  }
   const c = getCurrentSalaryCalc();
   if (!c.emp) {
     showToast('Selecciona un funcionario', 'err');
@@ -2259,7 +2409,10 @@ async function liquidateAndClosePeriod(): Promise<void> {
   if (!ok) return;
 
   const payrollId = generateDocId('pay');
-  const summaryText = `Liquidación salarial ${c.periodStart} al ${c.periodEnd} (${c.daysCount} días). Norm: ${fmtHoursDec(c.normalSec)} × ${fmtGs(c.hourlyRate)}. Ext: ${fmtHoursDec(c.extraSec)} × ${fmtGs(c.extraUnitRate)} (+${c.overtimePct}%). IPS: ${fmtGs(c.ipsDeduction)}.`;
+  const summaryText = `Liquidación salarial ${c.periodStart} al ${c.periodEnd} (${c.daysCount} días). Norm: ${fmtHoursDec(c.normalSec)} × ${fmtGs(c.hourlyRate)}. Ext: ${fmtHoursDec(c.extraSec)} × ${fmtGs(c.extraUnitRate)} (+${c.overtimePct}%). IPS: ${fmtGs(c.ipsDeduction)}.`.slice(
+    0,
+    SCHEMA_LIMITS.SUMMARY_MAX
+  );
   const today = todayStr();
   const prevClosed = c.emp.lastClosedDate || '';
   // If closing through today, set lastClosedDate to yesterday and clear today's liquidated mark doc
@@ -2273,69 +2426,141 @@ async function liquidateAndClosePeriod(): Promise<void> {
     }
   }
 
-  try {
-    await setDoc(doc(db, 'payrolls', payrollId), {
-      type: 'salary',
-      employeeId: c.emp.id,
-      ownerUid: c.emp.ownerUid || currentUser.uid,
-      empName: c.emp.name,
-      empCi: c.emp.ci,
-      sector: c.emp.sector,
-      periodStart: c.periodStart,
-      periodEnd: c.periodEnd,
-      daysCount: c.daysCount,
-      normalSec: c.normalSec,
-      extraSec: c.extraSec,
-      hourlyRate: c.hourlyRate,
-      overtimePct: c.overtimePct,
-      normalSubtotal: c.normalSubtotal,
-      extraSubtotal: c.extraSubtotal,
-      previousBalance: c.previousBalance,
-      ipsDeduction: c.ipsDeduction,
-      netTotal: c.netTotal,
-      ipsApplied: c.applyIps,
-      summary: summaryText.slice(0, SCHEMA_LIMITS.SUMMARY_MAX),
-      createdAt: serverTimestamp(),
-    });
+  const canWriteCloud = await hasActiveCloudAdminSilently();
+  const ownerUid = c.emp.ownerUid || currentUser?.uid || 'admin_local';
 
-    // Clear liquidated attendance mark docs so Calendar, Today, and Mobile reset cleanly to 00h 00m 00s
-    // while the closed payroll remains permanently recorded in `payrolls`.
-    for (const markId of marksToClear) {
-      try {
-        await deleteDoc(doc(db, 'marks', markId));
-        delete state.marks[markId];
-      } catch (delErr) {
-        handleFirestoreError(delErr, OperationType.DELETE, `marks/${markId}`);
+  const payrollRecord: PayrollLiquidationDoc = {
+    id: payrollId,
+    type: 'salary',
+    employeeId: c.emp.id,
+    ownerUid,
+    empName: c.emp.name,
+    empCi: c.emp.ci,
+    sector: c.emp.sector,
+    periodStart: c.periodStart,
+    periodEnd: c.periodEnd,
+    daysCount: c.daysCount,
+    normalSec: c.normalSec,
+    extraSec: c.extraSec,
+    hourlyRate: c.hourlyRate,
+    overtimePct: c.overtimePct,
+    normalSubtotal: c.normalSubtotal,
+    extraSubtotal: c.extraSubtotal,
+    previousBalance: c.previousBalance,
+    ipsDeduction: c.ipsDeduction,
+    netTotal: c.netTotal,
+    ipsApplied: c.applyIps,
+    summary: summaryText,
+    createdAt: new Date().toISOString(),
+  };
+
+  let syncedToCloud = false;
+  if (canWriteCloud && currentUser) {
+    try {
+      await setDoc(doc(db, 'payrolls', payrollId), {
+        type: 'salary',
+        employeeId: c.emp.id,
+        ownerUid,
+        empName: c.emp.name,
+        empCi: c.emp.ci,
+        sector: c.emp.sector,
+        periodStart: c.periodStart,
+        periodEnd: c.periodEnd,
+        daysCount: c.daysCount,
+        normalSec: c.normalSec,
+        extraSec: c.extraSec,
+        hourlyRate: c.hourlyRate,
+        overtimePct: c.overtimePct,
+        normalSubtotal: c.normalSubtotal,
+        extraSubtotal: c.extraSubtotal,
+        previousBalance: c.previousBalance,
+        ipsDeduction: c.ipsDeduction,
+        netTotal: c.netTotal,
+        ipsApplied: c.applyIps,
+        summary: summaryText,
+        createdAt: serverTimestamp(),
+      });
+
+      for (const markId of marksToClear) {
+        try {
+          await deleteDoc(doc(db, 'marks', markId));
+        } catch (delErr) {
+          handleFirestoreError(delErr, OperationType.DELETE, `marks/${markId}`);
+        }
       }
-    }
 
-    await updateDoc(doc(db, 'employees', c.emp.id), {
-      lastClosedDate: nextLastClosed,
-      carryOverBalance: 0,
-      hourlyRate: c.hourlyRate,
-      overtimePct: c.overtimePct,
-      updatedAt: serverTimestamp(),
-    });
-
-    const empIdx = state.employees.findIndex((e) => e.id === c.emp?.id);
-    if (empIdx >= 0) {
-      state.employees[empIdx] = {
-        ...state.employees[empIdx],
+      await updateDoc(doc(db, 'employees', c.emp.id), {
         lastClosedDate: nextLastClosed,
         carryOverBalance: 0,
         hourlyRate: c.hourlyRate,
         overtimePct: c.overtimePct,
-      };
+        updatedAt: serverTimestamp(),
+      });
+      syncedToCloud = true;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, `payrolls/${payrollId}`);
     }
-
-    saveLocalCache();
-    resetSalaryViewToZero(true);
-    syncGlobalMarksDependents();
-    showToast(`✓ Período liquidado y Calendario en 00h 00m 00s. Nuevas marcaciones sumarán desde cero.`, 'ok');
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, `payrolls/${payrollId}`);
-    showToast('Error al liquidar y cerrar período en Firestore', 'err');
   }
+
+  // Always apply locally immediately (never block liquidation asking for Google login)
+  if (!syncedToCloud) {
+    const pending = loadPendingAdminSync();
+    pending.payrolls.unshift(payrollRecord);
+    const clearedSet = new Set(pending.clearedMarkIds);
+    for (const markId of marksToClear) {
+      clearedSet.add(markId);
+      const localMk = state.marks[markId];
+      // If current verified user owns this mark in Firestore, also zero it in Firestore directly
+      if (currentUser && currentUser.emailVerified && localMk && localMk.ownerUid === currentUser.uid) {
+        try {
+          await updateDoc(doc(db, 'marks', markId), {
+            e1: '',
+            s2: '',
+            e3: '',
+            s4: '',
+            punchTs: {},
+            extraPunches: [],
+            updatedAt: serverTimestamp(),
+          });
+        } catch {
+          // Will be deleted automatically when Cloud Admin syncs
+        }
+      }
+    }
+    pending.clearedMarkIds = Array.from(clearedSet);
+    pending.employeePatches[c.emp.id] = {
+      lastClosedDate: nextLastClosed,
+      carryOverBalance: 0,
+      hourlyRate: c.hourlyRate,
+      overtimePct: c.overtimePct,
+    };
+    savePendingAdminSync(pending);
+  }
+
+  for (const markId of marksToClear) {
+    delete state.marks[markId];
+  }
+
+  state.payrolls = [payrollRecord, ...state.payrolls.filter((p) => p.id !== payrollId)].sort((a, b) =>
+    b.periodEnd.localeCompare(a.periodEnd)
+  );
+
+  const empIdx = state.employees.findIndex((e) => e.id === c.emp?.id);
+  if (empIdx >= 0) {
+    state.employees[empIdx] = {
+      ...state.employees[empIdx],
+      lastClosedDate: nextLastClosed,
+      carryOverBalance: 0,
+      hourlyRate: c.hourlyRate,
+      overtimePct: c.overtimePct,
+    };
+  }
+
+  saveLocalCache();
+  resetSalaryViewToZero(true);
+  renderPayrollHistory();
+  syncGlobalMarksDependents();
+  showToast('✓ Período liquidado y Calendario en 00h 00m 00s. Nuevas marcaciones sumarán desde cero.', 'ok');
 }
 
 function buildSalaryReceiptDoc(): ReceiptDocument {
@@ -2763,8 +2988,10 @@ function buildLegalReceiptDoc(): ReceiptDocument {
 }
 
 async function saveLegalLiquidation(): Promise<void> {
-  if (!(await ensureCloudAdminSession('guardar liquidaciones legales'))) return;
-  if (!currentUser) return;
+  if (localStorage.getItem(ADM_KEY) !== '1') {
+    showToast('Desbloquea el Panel Administrador primero', 'err');
+    return;
+  }
   const c = getCurrentLegalCalc();
   if (!c.emp) {
     showToast('Selecciona un funcionario', 'err');
@@ -2772,7 +2999,7 @@ async function saveLegalLiquidation(): Promise<void> {
   }
   const ok = await openModal({
     title: `Registrar Liquidación Legal — ${c.emp.name}`,
-    body: `Motivo: ${c.reasonLabel}\nJornal diario ordinario (sin extras): ${fmtGs(c.res.dailyWage)}\n¿Confirmas registrar la liquidación final legal por ${fmtGs(c.res.netTotalGs)} en Firestore?`,
+    body: `Motivo: ${c.reasonLabel}\nJornal diario ordinario (sin extras): ${fmtGs(c.res.dailyWage)}\n¿Confirmas registrar la liquidación final legal por ${fmtGs(c.res.netTotalGs)}?`,
     confirmText: 'Guardar Liquidación',
     confirmClass: 'btn-ok',
   });
@@ -2782,35 +3009,84 @@ async function saveLegalLiquidation(): Promise<void> {
   const manualPart = c.activeExtraConcepts.length
     ? `, ${c.activeExtraConcepts.map((item) => `${item.concept} ${fmtGs(item.amount)}`).join(', ')}`
     : '';
-  try {
-    await setDoc(doc(db, 'payrolls', payrollId), {
-      type: 'legal',
-      employeeId: c.emp.id,
-      ownerUid: c.emp.ownerUid || currentUser.uid,
-      empName: c.emp.name,
-      empCi: c.emp.ci,
-      sector: c.emp.sector,
-      periodStart: c.hireDate,
-      periodEnd: c.exitDate,
-      daysCount: c.res.totalDaysService,
-      normalSec: 0,
-      extraSec: 0,
-      hourlyRate: c.normalHourlyRate || c.emp.hourlyRate || 0,
-      overtimePct: 0,
-      normalSubtotal: c.res.pendingSalaryGs + c.res.vacacionesGs,
-      extraSubtotal: c.res.aguinaldoGs + c.res.preavisoGs + c.res.indemnizacionGs + c.res.manualBonusGs,
-      previousBalance: 0,
-      ipsDeduction: c.res.ipsDeductionGs,
-      netTotal: c.res.netTotalGs,
-      ipsApplied: c.applyIps,
-      summary: `Liquidación Legal (${c.reasonLabel}) — Jornal ordinario ${fmtGs(c.res.dailyWage)} (sin extras): Salario ${fmtGs(c.res.pendingSalaryGs)}, Ag. ${fmtGs(c.res.aguinaldoGs)}, Vac. ${fmtGs(c.res.vacacionesGs)}, Preav. ${fmtGs(c.res.preavisoGs)}, Indem. ${fmtGs(c.res.indemnizacionGs)}${manualPart}.`.slice(0, SCHEMA_LIMITS.SUMMARY_MAX),
-      createdAt: serverTimestamp(),
-    });
-    showToast('✓ Liquidación legal registrada en Firestore', 'ok');
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, `payrolls/${payrollId}`);
-    showToast('Error al registrar liquidación legal', 'err');
+  const summaryText = `Liquidación Legal (${c.reasonLabel}) — Jornal ordinario ${fmtGs(c.res.dailyWage)} (sin extras): Salario ${fmtGs(c.res.pendingSalaryGs)}, Ag. ${fmtGs(c.res.aguinaldoGs)}, Vac. ${fmtGs(c.res.vacacionesGs)}, Preav. ${fmtGs(c.res.preavisoGs)}, Indem. ${fmtGs(c.res.indemnizacionGs)}${manualPart}.`.slice(
+    0,
+    SCHEMA_LIMITS.SUMMARY_MAX
+  );
+
+  const canWriteCloud = await hasActiveCloudAdminSilently();
+  const ownerUid = c.emp.ownerUid || currentUser?.uid || 'admin_local';
+  const legalRecord: PayrollLiquidationDoc = {
+    id: payrollId,
+    type: 'legal',
+    employeeId: c.emp.id,
+    ownerUid,
+    empName: c.emp.name,
+    empCi: c.emp.ci,
+    sector: c.emp.sector,
+    periodStart: c.hireDate,
+    periodEnd: c.exitDate,
+    daysCount: c.res.totalDaysService,
+    normalSec: 0,
+    extraSec: 0,
+    hourlyRate: c.normalHourlyRate || c.emp.hourlyRate || 0,
+    overtimePct: 0,
+    normalSubtotal: c.res.pendingSalaryGs + c.res.vacacionesGs,
+    extraSubtotal: c.res.aguinaldoGs + c.res.preavisoGs + c.res.indemnizacionGs + c.res.manualBonusGs,
+    previousBalance: 0,
+    ipsDeduction: c.res.ipsDeductionGs,
+    netTotal: c.res.netTotalGs,
+    ipsApplied: c.applyIps,
+    summary: summaryText,
+    createdAt: new Date().toISOString(),
+  };
+
+  let synced = false;
+  if (canWriteCloud && currentUser) {
+    try {
+      await setDoc(doc(db, 'payrolls', payrollId), {
+        type: 'legal',
+        employeeId: c.emp.id,
+        ownerUid,
+        empName: c.emp.name,
+        empCi: c.emp.ci,
+        sector: c.emp.sector,
+        periodStart: c.hireDate,
+        periodEnd: c.exitDate,
+        daysCount: c.res.totalDaysService,
+        normalSec: 0,
+        extraSec: 0,
+        hourlyRate: c.normalHourlyRate || c.emp.hourlyRate || 0,
+        overtimePct: 0,
+        normalSubtotal: c.res.pendingSalaryGs + c.res.vacacionesGs,
+        extraSubtotal: c.res.aguinaldoGs + c.res.preavisoGs + c.res.indemnizacionGs + c.res.manualBonusGs,
+        previousBalance: 0,
+        ipsDeduction: c.res.ipsDeductionGs,
+        netTotal: c.res.netTotalGs,
+        ipsApplied: c.applyIps,
+        summary: summaryText,
+        createdAt: serverTimestamp(),
+      });
+      synced = true;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, `payrolls/${payrollId}`);
+    }
   }
+
+  if (!synced) {
+    const pending = loadPendingAdminSync();
+    pending.payrolls.unshift(legalRecord);
+    savePendingAdminSync(pending);
+  }
+
+  state.payrolls = [legalRecord, ...state.payrolls.filter((p) => p.id !== payrollId)].sort((a, b) =>
+    b.periodEnd.localeCompare(a.periodEnd)
+  );
+  saveLocalCache();
+  renderPayrollHistory();
+  renderExtractos();
+  renderRanking();
+  showToast('✓ Liquidación legal registrada correctamente', 'ok');
 }
 
 function printLegalReceipt(): void {
@@ -3489,6 +3765,7 @@ async function saveCalendarMarkSlot(empId: string, dateStr: string, slot: MarkSl
       };
     }
 
+    unmarkClearedMarkId(markId);
     saveLocalCache();
     activeCalEdit = null;
     syncGlobalMarksDependents();
@@ -5251,6 +5528,7 @@ async function recordPunch(): Promise<void> {
       mobExtraUnlockedForKey = '';
     }
 
+    unmarkClearedMarkId(markId);
     saveLocalCache();
     syncGlobalMarksDependents();
 
