@@ -169,6 +169,7 @@ function formatTimeWithNextDayTag(timeStr: string | undefined, ts: number | unde
 }
 
 let activeCalEdit: { empId: string; date: string; slot: MarkSlot } | null = null;
+let mobExtraUnlockedForKey = '';
 
 // === Ranking & Gráficas State ===
 let rankMode: RankingMode = 'emp';
@@ -802,6 +803,7 @@ async function handleGoogleAuthToggle(): Promise<void> {
     try {
       localStorage.removeItem(MOB_KEY);
       sessionStorage.removeItem(MOB_KEY);
+      mobExtraUnlockedForKey = '';
       await signOutGoogle();
       showToast('Sesión de Google cerrada', 'info');
     } catch (err) {
@@ -4468,6 +4470,7 @@ async function mobResetPin(): Promise<void> {
 function mobLogout(): void {
   localStorage.removeItem(MOB_KEY);
   sessionStorage.removeItem(MOB_KEY);
+  mobExtraUnlockedForKey = '';
   stopGpsLoop();
   renderMobShell();
   showToast('Sesión cerrada — ingresa tu PIN para volver a entrar', 'info');
@@ -4485,6 +4488,7 @@ function shiftMobDate(delta: number): void {
   const mDate = $<HTMLInputElement>('mDate');
   if (!mDate) return;
   mDate.value = shiftDateStr(mDate.value || todayStr(), delta);
+  mobExtraUnlockedForKey = '';
   renderMob();
 }
 
@@ -4541,22 +4545,27 @@ interface NextMobPunchState {
   locked: boolean;
   slot: MarkSlot | null;
   label: string;
-  isExtraStage: boolean;
+  canUnlockExtra: boolean;
+  nextExtraLabel: string;
   extraPairsCount: number;
 }
 
-function getNextMobPunchState(mk?: AttendanceMarkDoc): NextMobPunchState {
+function getNextMobPunchState(
+  emp: EmployeeDoc,
+  effectiveDate: string,
+  mk?: AttendanceMarkDoc
+): NextMobPunchState {
   if (!mk || !mk.e1) {
-    return { locked: false, slot: 'e1', label: '1. Entrada Mañana', isExtraStage: false, extraPairsCount: 0 };
+    return { locked: false, slot: 'e1', label: '1. Entrada Mañana', canUnlockExtra: false, nextExtraLabel: '', extraPairsCount: 0 };
   }
   if (!mk.s2) {
-    return { locked: false, slot: 's2', label: '2. Salida Almuerzo', isExtraStage: false, extraPairsCount: 0 };
+    return { locked: false, slot: 's2', label: '2. Salida Almuerzo', canUnlockExtra: false, nextExtraLabel: '', extraPairsCount: 0 };
   }
   if (!mk.e3) {
-    return { locked: false, slot: 'e3', label: '3. Entrada Tarde', isExtraStage: false, extraPairsCount: 0 };
+    return { locked: false, slot: 'e3', label: '3. Entrada Tarde', canUnlockExtra: false, nextExtraLabel: '', extraPairsCount: 0 };
   }
   if (!mk.s4) {
-    return { locked: false, slot: 's4', label: '4. Salida Final', isExtraStage: false, extraPairsCount: 0 };
+    return { locked: false, slot: 's4', label: '4. Salida Final', canUnlockExtra: false, nextExtraLabel: '', extraPairsCount: 0 };
   }
 
   const extras = Array.isArray(mk.extraPunches) ? mk.extraPunches : [];
@@ -4568,19 +4577,23 @@ function getNextMobPunchState(mk?: AttendanceMarkDoc): NextMobPunchState {
         locked: false,
         slot: `ex_${lastIdx}_out`,
         label: `${4 + lastIdx * 2 + 2}. Salida Extra ${lastIdx + 1}`,
-        isExtraStage: true,
+        canUnlockExtra: false,
+        nextExtraLabel: '',
         extraPairsCount: extras.length,
       };
     }
   }
 
-  if (extras.length < 100) {
-    const nextIdx = extras.length;
+  const nextIdx = extras.length;
+  const nextLabel = `${4 + nextIdx * 2 + 1}. Entrada Extra ${nextIdx + 1}`;
+  const unlockKey = `${emp.id}_${effectiveDate}`;
+  if (mobExtraUnlockedForKey === unlockKey && nextIdx < 100) {
     return {
       locked: false,
       slot: `ex_${nextIdx}_in`,
-      label: `${4 + nextIdx * 2 + 1}. Entrada Extra ${nextIdx + 1}`,
-      isExtraStage: true,
+      label: nextLabel,
+      canUnlockExtra: false,
+      nextExtraLabel: '',
       extraPairsCount: extras.length,
     };
   }
@@ -4589,13 +4602,19 @@ function getNextMobPunchState(mk?: AttendanceMarkDoc): NextMobPunchState {
     locked: true,
     slot: null,
     label: '',
-    isExtraStage: true,
+    canUnlockExtra: nextIdx < 100,
+    nextExtraLabel: nextLabel,
     extraPairsCount: extras.length,
   };
 }
 
 function unlockMobExtraShift(): void {
-  void recordPunch();
+  const emp = getActiveMobEmployee();
+  if (!emp) return;
+  const ctx = getEffectiveMobMarkContext(emp);
+  mobExtraUnlockedForKey = `${emp.id}_${ctx.dateStr}`;
+  renderMob();
+  showToast('✓ Huella liberada — toca la huella dactilar para registrar la marcación', 'ok');
 }
 
 function renderMob(): void {
@@ -4657,21 +4676,23 @@ function renderMob(): void {
     mMarks.innerHTML = html;
   }
 
-  const nextState = getNextMobPunchState(mk);
+  const nextState = getNextMobPunchState(emp, dateStr, mk);
 
   if (fpBtn) {
     fpBtn.classList.toggle('locked', nextState.locked);
   }
   if (extraBtn) {
-    const showExtraBtn = nextState.isExtraStage && !nextState.locked && Boolean(nextState.slot);
+    const showExtraBtn = nextState.locked && nextState.canUnlockExtra;
     extraBtn.classList.toggle('hidden', !showExtraBtn);
     if (showExtraBtn) {
-      extraBtn.textContent = `+ Agregar Otra Marcación (${nextState.label})`;
+      extraBtn.textContent = `+ Agregar Otra Marcación (Liberar huella)`;
     }
   }
   if (fpLbl) {
     if (!nextState.locked && nextState.slot) {
-      fpLbl.textContent = `Mantén la huella para marcar: ${nextState.label}`;
+      fpLbl.textContent = `Toca la huella para marcar: ${nextState.label}`;
+    } else if (nextState.canUnlockExtra) {
+      fpLbl.textContent = 'Toca "+ Agregar Otra Marcación" para liberar la huella';
     } else {
       fpLbl.textContent = 'Límite diario de marcaciones alcanzado';
     }
@@ -4712,7 +4733,7 @@ function renderMobHours(): void {
       const nightTag = crossedMidnight ? ' • 🌙 Nocturno' : '';
       const ts = mk.punchTs || {};
       const extras = Array.isArray(mk.extraPunches) ? mk.extraPunches : [];
-      const dayNormalCapH = typeof state.rules.wd === 'number' && state.rules.wd > 0 ? state.rules.wd : 8;
+      const dayNormalCapH = typeof state.rules.wd === 'number' && state.rules.wd >= 8 ? state.rules.wd : 8;
       const normCapLabel = `Normales (hasta ${dayNormalCapH}h)`;
       const extCapLabel = `Extras (> ${dayNormalCapH}h)`;
 
@@ -4732,9 +4753,10 @@ function renderMobHours(): void {
           )
           .join('');
         amberHtml = `<div class="mh-amber-box">
-          <div style="font-weight:800;color:#92400e;font-size:11px;margin-bottom:4px">⏱️ Marcas Adicionales (5ª en adelante)</div>
+          <div style="font-weight:800;color:#92400e;font-size:11px;margin-bottom:2px">⏱️ Marcas Adicionales (5ª en adelante)</div>
+          <div style="font-size:9.5px;color:#b45309;margin-bottom:3px">Se suman al total del día: hasta ${dayNormalCapH}h son Normales y pasando ${dayNormalCapH}h van a Extras.</div>
           ${extraRows}
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:5px;padding-top:4px;border-top:1px dashed #fcd34d;font-size:11px;color:#92400e;font-weight:700">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;padding-top:4px;border-top:1px dashed #fcd34d;font-size:11px;color:#92400e;font-weight:700">
             <span>Subtotal Marcas Adicionales</span>
             <span>${fmtHMS(extraPunchesSec)}</span>
           </div>
@@ -4791,7 +4813,10 @@ function renderMobHours(): void {
 // === Biometric Fingerprint Punch ===
 function fpDown(): void {
   const btn = $('fpBtn');
-  if (btn?.classList.contains('locked')) return;
+  if (btn?.classList.contains('locked')) {
+    showToast('Toca "+ Agregar Otra Marcación" primero para liberar la huella', 'info');
+    return;
+  }
   if (btn) btn.classList.add('scan');
   fpHolding = true;
   if (fpHoldTimer) window.clearTimeout(fpHoldTimer);
@@ -4839,9 +4864,9 @@ async function recordPunch(): Promise<void> {
     return;
   }
 
-  const nextState = getNextMobPunchState(existingMark);
+  const nextState = getNextMobPunchState(emp, dateStr, existingMark);
   if (nextState.locked || !nextState.slot) {
-    showToast('Se alcanzó el máximo diario de marcaciones registradas', 'info');
+    showToast('Toca "+ Agregar Otra Marcación" para liberar la huella', 'info');
     return;
   }
 
@@ -4935,6 +4960,11 @@ async function recordPunch(): Promise<void> {
         punchTs: nextTs,
         extraPunches: nextExtras,
       };
+    }
+
+    if (exInfo && exInfo.field === 'in') {
+      // Consumed unlock; exit remains unlocked automatically until closed, then requires releasing fingerprint again
+      mobExtraUnlockedForKey = '';
     }
 
     saveLocalCache();

@@ -191,10 +191,11 @@ export function computeDayHours(
     if (exSeg.crossedMidnight) crossedMidnight = true;
   }
 
-  // Jornada ordinaria diaria de 8 horas (Código Laboral Paraguay):
-  // Las primeras 8h totales acumuladas en la jornada van a Normales y solo el excedente pasa a Extras.
-  const dailyCapHours = typeof rules.wd === 'number' && rules.wd > 0 ? rules.wd : 8;
-  const normalCapSec = Math.max(0, dailyCapHours * 3600);
+  // Jornada ordinaria diaria: mínimo 8 horas (08h 00m 00s, Ley Laboral Paraguay).
+  // Las primeras 8h totales hechas en el día (sumando todos los pares Entrada/Salida) van a Normales;
+  // pasando las 8 horas, todo el excedente pasa automáticamente a Extras.
+  const dailyCapHours = typeof rules.wd === 'number' && rules.wd >= 8 ? rules.wd : 8;
+  const normalCapSec = dailyCapHours * 3600;
 
   const totalWorkedSec = baseWorkedSec + extraPunchesSec;
   const normSec = Math.min(totalWorkedSec, normalCapSec);
