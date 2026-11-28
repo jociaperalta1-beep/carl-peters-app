@@ -191,16 +191,10 @@ export function computeDayHours(
     if (exSeg.crossedMidnight) crossedMidnight = true;
   }
 
-  const dow = getDayOfWeek(dateStr);
-  let normalCapSec = 0;
-  if (dow === 0) {
-    // Domingo: todo es hora extra (Código Laboral Paraguay)
-    normalCapSec = 0;
-  } else if (dow === 6) {
-    normalCapSec = Math.max(0, (rules.sat ?? 4) * 3600);
-  } else {
-    normalCapSec = Math.max(0, (rules.wd ?? 8) * 3600);
-  }
+  // Jornada ordinaria diaria de 8 horas (Código Laboral Paraguay):
+  // Las primeras 8h totales acumuladas en la jornada van a Normales y solo el excedente pasa a Extras.
+  const dailyCapHours = typeof rules.wd === 'number' && rules.wd > 0 ? rules.wd : 8;
+  const normalCapSec = Math.max(0, dailyCapHours * 3600);
 
   const totalWorkedSec = baseWorkedSec + extraPunchesSec;
   const normSec = Math.min(totalWorkedSec, normalCapSec);

@@ -80,7 +80,6 @@ import {
   generateDocId,
   generateEmployeeId,
   getCurrentWeekDates,
-  getDayOfWeek,
   getMonthDates,
   hasOpenPunch,
   localDateTimeToMs,
@@ -236,7 +235,7 @@ function loadLocalCache(): AppState {
         companyLogo: typeof parsed.companyLogo === 'string' ? parsed.companyLogo : '',
         rules: {
           wd: typeof parsed.rules?.wd === 'number' ? parsed.rules.wd : 8,
-          sat: typeof parsed.rules?.sat === 'number' ? parsed.rules.sat : 4,
+          sat: typeof parsed.rules?.sat === 'number' ? parsed.rules.sat : 8,
         },
         sectors: Array.isArray(parsed.sectors) && parsed.sectors.length ? parsed.sectors : [...DEFAULT_SECTORS],
         employees: Array.isArray(parsed.employees) ? parsed.employees : [],
@@ -251,7 +250,7 @@ function loadLocalCache(): AppState {
   }
   return {
     companyLogo: '',
-    rules: { wd: 8, sat: 4 },
+    rules: { wd: 8, sat: 8 },
     sectors: [...DEFAULT_SECTORS],
     employees: [],
     marks: {},
@@ -871,7 +870,7 @@ async function attachFirestoreListeners(user: User): Promise<void> {
           state.companyLogo = typeof d.companyLogo === 'string' ? d.companyLogo : '';
           state.rules = {
             wd: typeof d.wd === 'number' ? d.wd : 8,
-            sat: typeof d.sat === 'number' ? d.sat : 4,
+            sat: typeof d.sat === 'number' ? d.sat : 8,
           };
           if (Array.isArray(d.sectors) && d.sectors.length) {
             state.sectors = d.sectors.filter((s): s is string => typeof s === 'string');
@@ -3886,7 +3885,7 @@ async function saveRules(): Promise<void> {
     return;
   }
   const wd = Math.min(24, Math.max(1, Number($<HTMLInputElement>('cfgWd')?.value) || 8));
-  const sat = Math.min(24, Math.max(0, Number($<HTMLInputElement>('cfgSat')?.value) || 4));
+  const sat = Math.min(24, Math.max(0, Number($<HTMLInputElement>('cfgSat')?.value) || 8));
   try {
     await setDoc(doc(db, 'settings', 'company'), {
       companyLogo: state.companyLogo || '',
@@ -4713,10 +4712,9 @@ function renderMobHours(): void {
       const nightTag = crossedMidnight ? ' • 🌙 Nocturno' : '';
       const ts = mk.punchTs || {};
       const extras = Array.isArray(mk.extraPunches) ? mk.extraPunches : [];
-      const dow = getDayOfWeek(d);
-      const dayNormalCapH = dow === 0 ? 0 : dow === 6 ? (state.rules.sat ?? 4) : (state.rules.wd ?? 8);
-      const normCapLabel = dayNormalCapH > 0 ? `Normales (hasta ${dayNormalCapH}h)` : 'Normales (Dom. 0h)';
-      const extCapLabel = dayNormalCapH > 0 ? `Extras (> ${dayNormalCapH}h)` : 'Extras (Domingo 100%)';
+      const dayNormalCapH = typeof state.rules.wd === 'number' && state.rules.wd > 0 ? state.rules.wd : 8;
+      const normCapLabel = `Normales (hasta ${dayNormalCapH}h)`;
+      const extCapLabel = `Extras (> ${dayNormalCapH}h)`;
 
       const compactRow = (lbl: string, val?: string, ms?: number, isExtra = false) =>
         `<div class="mob-mark-row${isExtra ? ' extra' : ''}">
