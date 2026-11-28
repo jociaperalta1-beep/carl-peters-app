@@ -202,10 +202,11 @@ export function computeDayHours(
     normalCapSec = Math.max(0, (rules.wd ?? 8) * 3600);
   }
 
-  const normSec = Math.min(baseWorkedSec, normalCapSec);
+  const totalWorkedSec = baseWorkedSec + extraPunchesSec;
+  const normSec = Math.min(totalWorkedSec, normalCapSec);
   const baseExtSec = Math.max(0, baseWorkedSec - normalCapSec);
-  const extSec = baseExtSec + extraPunchesSec;
-  const workedSec = normSec + extSec;
+  const extSec = Math.max(0, totalWorkedSec - normalCapSec);
+  const workedSec = totalWorkedSec;
 
   return {
     workedSec,
@@ -482,7 +483,7 @@ export async function compressImageToDataUrl(file: File): Promise<string> {
       const img = new Image();
       img.onerror = () => reject(new Error('Archivo de imagen inválido'));
       img.onload = () => {
-        const maxDim = 220;
+        const maxDim = 260;
         let w = img.width;
         let h = img.height;
         if (w > maxDim || h > maxDim) {
@@ -499,9 +500,13 @@ export async function compressImageToDataUrl(file: File): Promise<string> {
           return;
         }
         ctx.drawImage(img, 0, 0, w, h);
-        let dataUrl = canvas.toDataURL('image/webp', 0.82);
+        let dataUrl = canvas.toDataURL('image/webp', 0.85);
         if (!dataUrl.startsWith('data:image/webp') || dataUrl.length > SCHEMA_LIMITS.LOGO_MAX) {
-          dataUrl = canvas.toDataURL('image/jpeg', 0.75);
+          const pngUrl = canvas.toDataURL('image/png');
+          dataUrl = pngUrl.length <= SCHEMA_LIMITS.LOGO_MAX ? pngUrl : canvas.toDataURL('image/jpeg', 0.78);
+        }
+        if (dataUrl.length > SCHEMA_LIMITS.LOGO_MAX) {
+          dataUrl = canvas.toDataURL('image/jpeg', 0.65);
         }
         if (dataUrl.length > SCHEMA_LIMITS.LOGO_MAX) {
           reject(new Error('La imagen es demasiado grande incluso comprimida'));

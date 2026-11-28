@@ -184,16 +184,36 @@ body.mob-only .screen{border-radius:0!important;min-height:100vh!important;flex:
 .mh-card{background:#fff;border:1px solid var(--bdr);border-radius:10px;padding:8px;font-size:11px;display:grid;gap:6px}
 .mh-amber-box{background:#fffbeb;border:1px solid #f59e0b;border-radius:8px;padding:7px 8px;display:grid;gap:3px}
 .mh-total-bar{background:#0f172a;color:#fff;border-radius:7px;padding:6px 8px;display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:800}
+.side-brand{display:flex;align-items:center;gap:8px;padding:8px 8px 10px;margin-bottom:6px;border:none;border-bottom:1px solid rgba(148,163,184,.18);background:transparent;color:#fff;cursor:pointer;text-align:left;width:100%;border-radius:8px;transition:background .14s}
+.side-brand:hover{background:rgba(255,255,255,.07)}
+@media(max-width:780px){.side-brand{width:auto;border-bottom:none;margin-bottom:0;padding:4px 8px}}
+.cal-print-head{display:none;align-items:center;justify-content:space-between;gap:12px;padding-bottom:10px;margin-bottom:12px;border-bottom:2px solid #0f172a}
+.sv-btn{background:#facc15;color:#0f172a;border:1.5px solid #ca8a04;box-shadow:0 2px 8px rgba(250,204,21,.28)}
+.sv-btn:hover{background:#eab308}
+.sv-btn.active{background:#f59e0b;color:#fff;border-color:#fff;box-shadow:0 0 0 3px rgba(250,204,21,.45)}
+.sv-map-ctrl{background:#fff;border:2px solid #ca8a04;border-radius:10px;padding:6px 10px;display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;font-weight:800;color:#0f172a;box-shadow:0 4px 14px rgba(15,23,42,.3);transition:all .15s}
+.sv-map-ctrl:hover{background:#fef9c3;transform:translateY(-1px)}
+.sv-map-ctrl.active{background:#f59e0b;color:#fff;border-color:#fef08a;box-shadow:0 0 0 3px rgba(250,204,21,.55)}
+.sv-banner{background:#fef3c7;color:#92400e;border:1px solid #f59e0b;border-top:none;padding:7px 12px;font-size:12px;font-weight:700;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
+#gpsMap.sv-cursor{cursor:crosshair!important}
+#gpsMap.sv-cursor .leaflet-interactive{cursor:crosshair!important}
+.sv-popup-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;padding-top:7px;border-top:1px solid #e2e8f0}
+.sv-popup-btn{display:inline-flex;align-items:center;gap:5px;padding:5px 9px;border-radius:7px;background:#facc15;color:#0f172a!important;border:1px solid #ca8a04;font-size:11.5px;font-weight:800;cursor:pointer;text-decoration:none!important}
+.sv-popup-btn:hover{background:#eab308}
+.sv-modal-card{max-width:860px!important;width:100%}
+.sv-frame-wrap{position:relative;width:100%;height:430px;border-radius:10px;overflow:hidden;border:1px solid var(--bdr);background:#0f172a}
+.sv-frame-wrap iframe{width:100%;height:100%;border:0;display:block}
 @media print{
   .topbar,.side,.mob-col,.no-print,.cp-toast-host,.cp-modal-bg,.offline-bar,.mob-float-bar{display:none!important}
   .ws{display:block}
+  .cal-print-head{display:flex!important}
   body.printing-receipt #ws{display:none!important}
   body.printing-receipt #printReceiptSheet{display:block!important}
 }
 </style>
 </head>
 <body>
-<input id="mobLogoPicker" type="file" accept="image/*" class="hidden" onchange="uploadLogo(event)"/>
+<input id="mobLogoPicker" type="file" accept="image/png,image/jpeg,image/webp,image/*" class="hidden" onchange="uploadLogo(event)"/>
 
 <div class="topbar">
   <div class="brand">
@@ -235,6 +255,13 @@ body.mob-only .screen{border-radius:0!important;min-height:100vh!important;flex:
 
   <section id="adminPanel" class="admin-wrap hidden">
     <aside class="side">
+      <button type="button" class="side-brand" onclick="openAdminCover()" title="Volver a la portada">
+        <img id="sideLogo" src="/icon-192.png" class="logo-img" style="height:28px;max-width:68px" alt="Logo"/>
+        <div style="min-width:0">
+          <div style="font-size:12.5px;font-weight:900;line-height:1.15;letter-spacing:.03em">CARL PETERS</div>
+          <div style="font-size:10px;color:#94a3b8;font-weight:600">Panel Admin</div>
+        </div>
+      </button>
       <button class="nav" data-tab="hoy" onclick="openTab('hoy')">🕒 Asistencia Hoy</button>
       <button class="nav" data-tab="rrhh" onclick="openTab('rrhh')">💼 Recursos Humanos</button>
       <button class="nav" data-tab="emp" onclick="openTab('emp')">👥 Empleados</button>
@@ -635,6 +662,16 @@ body.mob-only .screen{border-radius:0!important;min-height:100vh!important;flex:
       <!-- TAB 4: CALENDARIO & PDF (DESPLEGABLE POR DEFECTO) -->
       <div id="tab-cal" class="adm-tab hidden">
         <div class="card">
+          <div class="cal-print-head">
+            <div style="display:flex;align-items:center;gap:10px">
+              <img id="calPrintLogo" src="/icon-192.png" style="height:42px;max-width:110px;object-fit:contain;border-radius:6px" alt="Logo Empresa"/>
+              <div>
+                <div style="font-size:16px;font-weight:900;color:#0f172a">CARL PETERS</div>
+                <div style="font-size:11px;color:#475569;font-weight:700">Planilla de Asistencia, Quincena &amp; Horas</div>
+              </div>
+            </div>
+            <div style="font-size:11px;color:#475569;text-align:right">Reporte Oficial RRHH</div>
+          </div>
           <div class="card-top">
             <strong>Calendario, Quincena &amp; PDF</strong>
             <div style="display:flex;gap:6px;flex-wrap:wrap" class="no-print">
@@ -676,10 +713,21 @@ body.mob-only .screen{border-radius:0!important;min-height:100vh!important;flex:
             <select id="gpsEmp" onchange="refreshGps(true)"></select>
             <input id="gpsDate" type="date" onchange="refreshGps(true)"/>
           </div>
-          <div style="display:flex;gap:6px">
-            <button type="button" class="btn btn-pri" onclick="setMapLayer('sat')">Satélite</button>
-            <button type="button" class="btn btn-dark" onclick="setMapLayer('osm')">Calles</button>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+            <button type="button" id="btnLayerSat" class="btn btn-pri" onclick="setMapLayer('sat')">Satélite</button>
+            <button type="button" id="btnLayerOsm" class="btn btn-dark" onclick="setMapLayer('osm')">Calles</button>
+            <button type="button" id="btnStreetView" class="btn sv-btn" onclick="toggleStreetViewMode()" title="Activar modo Vista de Calle 360° (Google Street View)">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="4.2" r="2.7"/><path d="M9.5 8.2h5c1.1 0 2 .9 2 2v4.3h-1.8v6.3h-2.1v-4.2h-1.2v4.2H9.3v-6.3H7.5v-4.3c0-1.1.9-2 2-2z"/></svg>
+              <span>Vista de Calle</span>
+            </button>
             <button type="button" class="btn btn-ok" onclick="centerGps()">Centrar</button>
+          </div>
+        </div>
+        <div id="gpsSvBanner" class="sv-banner hidden">
+          <span>🟡 Modo <strong>Vista de Calle 360°</strong> activo — haz clic en cualquier punto del mapa o en un marcador para inspeccionar Google Street View.</span>
+          <div style="display:flex;gap:6px">
+            <button type="button" class="btn btn-pri btn-sm" onclick="openStreetViewAtMapCenter()">Ver centro del mapa</button>
+            <button type="button" class="btn btn-out btn-sm" onclick="toggleStreetViewMode(false)">Desactivar</button>
           </div>
         </div>
         <div id="gpsMap"></div>
@@ -789,14 +837,18 @@ body.mob-only .screen{border-radius:0!important;min-height:100vh!important;flex:
           </div>
         </div>
         <div class="card">
-          <div class="card-top"><strong>Logo de la Empresa (Firestore)</strong></div>
+          <div class="card-top">
+            <strong>🖼️ Logo de la Empresa (Firestore)</strong>
+            <span id="cfgLogoStatus" class="pill-gray">Logo por defecto</span>
+          </div>
+          <p style="font-size:12px;color:#475569;margin-bottom:10px">Sube el logo de tu empresa (PNG, JPG o WebP). Se optimiza automáticamente y se actualiza en tiempo real en la App Móvil, el menú lateral del Panel de Administración y los encabezados de recibos y reportes PDF.</p>
           <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
             <button type="button" class="logo-pick-btn" onclick="openMobileLogoPicker()" title="Tocar para cambiar logo">
-              <img id="cfgLogo" src="/icon-192.png" class="logo-img" style="height:48px;max-width:120px" alt="Logo"/>
+              <img id="cfgLogo" src="/icon-192.png" class="logo-img" style="height:52px;max-width:140px;border:1px solid var(--bdr)" alt="Logo"/>
               <span class="logo-cam">📷</span>
             </button>
-            <button type="button" class="btn btn-pri" onclick="openMobileLogoPicker()">🖼️ Elegir desde Galería</button>
-            <button type="button" class="btn btn-out" onclick="clearLogo()">Quitar Logo</button>
+            <button type="button" class="btn btn-pri" onclick="openMobileLogoPicker()">📤 Subir Logo (PNG / JPG / WebP)</button>
+            <button type="button" class="btn btn-out" onclick="clearLogo()">↺ Restaurar Logo por Defecto</button>
           </div>
         </div>
         <div class="card">
@@ -926,7 +978,7 @@ body.mob-only .screen{border-radius:0!important;min-height:100vh!important;flex:
               <button type="button" id="fpBtn" class="fp-btn" aria-label="Huella" onpointerdown="fpDown()" onpointerup="fpUp()" onpointerleave="fpCancel()">
                 <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0015.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 008 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4"/></svg>
               </button>
-              <button type="button" id="btnMobAddExtra" class="btn mob-extra-btn hidden" onclick="unlockMobExtraShift()">+ Marcar Hora Extra</button>
+              <button type="button" id="btnMobAddExtra" class="btn mob-extra-btn hidden" onclick="unlockMobExtraShift()">+ Agregar Otra Marcación</button>
               <div id="fpMsg" style="font-size:11px;color:var(--mut);margin-top:4px">GPS activo cada 10s</div>
             </div>
           </div>
@@ -1061,6 +1113,33 @@ body.mob-only .screen{border-radius:0!important;min-height:100vh!important;flex:
       <strong style="font-size:12px">Paquete descargable para el personal</strong>
       <button type="button" class="btn btn-pri" style="justify-content:center" onclick="downloadInstallPackage()">📥 Descargar Paquete Instalador (.html)</button>
       <button type="button" class="btn btn-out" style="justify-content:center" onclick="downloadPwaManifest()">📦 Descargar Manifiesto PWA (.json)</button>
+    </div>
+  </div>
+</div>
+
+<!-- GOOGLE STREET VIEW 360° MODAL -->
+<div id="streetViewModal" class="cp-modal-bg hidden">
+  <div class="cp-modal sv-modal-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+      <div style="display:flex;align-items:center;gap:8px">
+        <span style="display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:8px;background:#facc15;color:#0f172a;border:1.5px solid #ca8a04">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="4.2" r="2.7"/><path d="M9.5 8.2h5c1.1 0 2 .9 2 2v4.3h-1.8v6.3h-2.1v-4.2h-1.2v4.2H9.3v-6.3H7.5v-4.3c0-1.1.9-2 2-2z"/></svg>
+        </span>
+        <div>
+          <strong id="svModalTitle" style="font-size:14.5px;display:block">Vista de Calle 360° — Google Street View</strong>
+          <div id="svModalCoords" style="font-size:11px;color:#475569;font-weight:700"></div>
+        </div>
+      </div>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+        <a id="svExtLink" class="btn sv-btn" href="#" target="_blank" rel="noopener noreferrer">↗ Abrir en Google Street View</a>
+        <button type="button" class="btn btn-err" style="padding:5px 9px" onclick="closeStreetViewModal()">✕</button>
+      </div>
+    </div>
+    <div class="sv-frame-wrap">
+      <iframe id="svIframe" title="Google Street View 360°" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>
+    </div>
+    <div style="font-size:11.5px;color:#475569;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
+      <span>Arrastra la imagen para girar 360° o usa el botón amarillo superior para abrir la vista panorámica completa en Google Maps.</span>
     </div>
   </div>
 </div>

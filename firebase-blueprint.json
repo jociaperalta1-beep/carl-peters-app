@@ -176,7 +176,7 @@
         },
         "extraPunches": {
           "type": "array",
-          "description": "Lista acotada de hasta 20 turnos extra {in, out, inTs, outTs} por jornada."
+          "description": "Lista acotada de hasta 100 pares adicionales {in, out, inTs, outTs} por jornada."
         },
         "lat": { "type": "number" },
         "lng": { "type": "number" },

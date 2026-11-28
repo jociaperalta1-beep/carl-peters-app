@@ -124,7 +124,7 @@ service cloud.firestore {
         isValidTimeOrEmpty(data.e3) &&
         isValidTimeOrEmpty(data.s4) &&
         (!('punchTs' in data) || (data.punchTs is map && data.punchTs.size() <= 4)) &&
-        (!('extraPunches' in data) || (data.extraPunches is list && data.extraPunches.size() <= 20 && (data.extraPunches.size() == 0 || data.extraPunches[0] is map))) &&
+        (!('extraPunches' in data) || (data.extraPunches is list && data.extraPunches.size() <= 100 && (data.extraPunches.size() == 0 || data.extraPunches[0] is map))) &&
         isValidLat(data.lat) &&
         isValidLng(data.lng) &&
         data.hasGps is bool &&

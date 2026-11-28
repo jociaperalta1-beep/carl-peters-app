@@ -80,6 +80,7 @@ import {
   generateDocId,
   generateEmployeeId,
   getCurrentWeekDates,
+  getDayOfWeek,
   getMonthDates,
   hasOpenPunch,
   localDateTimeToMs,
@@ -125,7 +126,7 @@ function parseExtraSlot(slot: string): { idx: number; field: 'in' | 'out' } | nu
   const m = /^ex_(\d+)_(in|out)$/.exec(slot);
   if (!m) return null;
   const idx = Number(m[1]);
-  if (!Number.isInteger(idx) || idx < 0 || idx >= 20) return null;
+  if (!Number.isInteger(idx) || idx < 0 || idx >= 100) return null;
   return { idx, field: m[2] as 'in' | 'out' };
 }
 
@@ -157,12 +158,18 @@ function findOpenOvernightMark(empId: string, today: string): { dateStr: string;
 
 function formatTimeWithNextDayTag(timeStr: string | undefined, ts: number | undefined, anchorDate: string): string {
   if (!timeStr) return '—';
-  const nextDay = typeof ts === 'number' && ts > 0 && dateStrFromMs(ts) > anchorDate;
-  return nextDay ? `${timeStr} (+1d)` : timeStr;
+  if (typeof ts === 'number' && ts > 0) {
+    const punchDate = dateStrFromMs(ts);
+    if (punchDate > anchorDate) {
+      const parts = punchDate.split('-');
+      const shortDate = parts.length === 3 ? `${parts[2]}/${parts[1]}` : punchDate;
+      return `${shortDate} ${timeStr} (+1d)`;
+    }
+  }
+  return timeStr;
 }
 
 let activeCalEdit: { empId: string; date: string; slot: MarkSlot } | null = null;
-let mobExtraUnlockedForKey = '';
 
 // === Ranking & Gráficas State ===
 let rankMode: RankingMode = 'emp';
@@ -796,7 +803,6 @@ async function handleGoogleAuthToggle(): Promise<void> {
     try {
       localStorage.removeItem(MOB_KEY);
       sessionStorage.removeItem(MOB_KEY);
-      mobExtraUnlockedForKey = '';
       await signOutGoogle();
       showToast('Sesión de Google cerrada', 'info');
     } catch (err) {
@@ -1009,16 +1015,26 @@ async function attachFirestoreListeners(user: User): Promise<void> {
 
 // === Branding & Direct Mobile Logo Picker ===
 function applyBrandingAndRules(): void {
+  const hasCustomLogo = Boolean(state.companyLogo);
   const logo = state.companyLogo || '/icon-192.png';
   const topLogo = $<HTMLImageElement>('topLogo');
+  const sideLogo = $<HTMLImageElement>('sideLogo');
   const cfgLogo = $<HTMLImageElement>('cfgLogo');
+  const calPrintLogo = $<HTMLImageElement>('calPrintLogo');
   const mobAuthLogo = $<HTMLImageElement>('mobAuthLogo');
   const mobHeadLogo = $<HTMLImageElement>('mobHeadLogo');
+  const cfgLogoStatus = $('cfgLogoStatus');
 
   if (topLogo) topLogo.src = logo;
+  if (sideLogo) sideLogo.src = logo;
   if (cfgLogo) cfgLogo.src = logo;
+  if (calPrintLogo) calPrintLogo.src = logo;
   if (mobAuthLogo) mobAuthLogo.src = logo;
   if (mobHeadLogo) mobHeadLogo.src = logo;
+  if (cfgLogoStatus) {
+    cfgLogoStatus.className = hasCustomLogo ? 'pill-ok' : 'pill-gray';
+    cfgLogoStatus.textContent = hasCustomLogo ? '✓ Logo personalizado activo' : 'Logo por defecto';
+  }
 
   const wdEl = $<HTMLInputElement>('cfgWd');
   const satEl = $<HTMLInputElement>('cfgSat');
@@ -1308,7 +1324,12 @@ function openTab(tab: AdminTab): void {
     } else {
       recalcSalaryLive();
     }
-    recalcLegalLive();
+    const legEmpVal = $<HTMLSelectElement>('legEmp')?.value || '';
+    if (legEmpVal && legInitializedEmpId !== legEmpVal) {
+      onLegEmpChange();
+    } else {
+      recalcLegalLive();
+    }
     renderExtractos();
     renderExpenses();
   } else if (tab === 'cal') {
@@ -3068,7 +3089,7 @@ function cleanPunchTs(raw?: PunchTimestamps): PunchTimestamps {
 
 function cleanExtraPunches(raw?: ExtraPunchPair[]): ExtraPunchPair[] {
   if (!Array.isArray(raw)) return [];
-  const cleaned = raw.slice(0, 20).map((p) => {
+  const cleaned = raw.slice(0, 100).map((p) => {
     const item: ExtraPunchPair = {
       in: typeof p?.in === 'string' ? p.in : '',
       out: typeof p?.out === 'string' ? p.out : '',
@@ -3282,7 +3303,7 @@ function openAddHourModal(): void {
     const maxExtraFound = Object.values(state.marks)
       .filter((m) => !targetEmp || m.employeeId === targetEmp)
       .reduce((mx, m) => Math.max(mx, m.extraPunches?.length || 0), 0);
-    const totalPairs = Math.min(10, Math.max(4, maxExtraFound + 1));
+    const totalPairs = Math.min(50, Math.max(6, maxExtraFound + 2));
     let opts = `
       <option value="e1">1. Ent. 1 (Entrada Mañana)</option>
       <option value="s2">2. Sal. 2 (Salida Almuerzo)</option>
@@ -3517,32 +3538,138 @@ function renderCal(): void {
   if (cancelBtn) cancelBtn.onclick = () => cancelInlineCalEdit();
 }
 
-// === Admin Tab 5: GPS Map (maxZoom 22 / maxNativeZoom 17 + Tooltips Permanentes + Auto-centrado) ===
+// === Admin Tab 5: GPS Map (Google Satélite maxNativeZoom 18 / maxZoom 21 + Street View 360° Pegman + Tooltips) ===
+let streetViewMode = false;
+let mapPegmanBtnEl: HTMLButtonElement | null = null;
+
+const PEGMAN_SVG = `<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="4.2" r="2.7"/><path d="M9.5 8.2h5c1.1 0 2 .9 2 2v4.3h-1.8v6.3h-2.1v-4.2h-1.2v4.2H9.3v-6.3H7.5v-4.3c0-1.1.9-2 2-2z"/></svg>`;
+
+function buildGoogleStreetViewUrl(lat: number, lng: number): string {
+  return `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat.toFixed(6)},${lng.toFixed(6)}`;
+}
+
+function buildGoogleStreetViewEmbedUrl(lat: number, lng: number): string {
+  return `https://maps.google.com/maps?q=&layer=c&cbll=${lat.toFixed(6)},${lng.toFixed(6)}&cbp=11,0,0,0,0&output=svembed`;
+}
+
+function buildStreetViewPopupActions(lat: number, lng: number, label: string): string {
+  const safeLat = Number(lat).toFixed(6);
+  const safeLng = Number(lng).toFixed(6);
+  const safeLabel = escapeHtml(label).replace(/'/g, '&#39;');
+  const directUrl = buildGoogleStreetViewUrl(lat, lng);
+  return `<div class="sv-popup-actions">
+    <button type="button" class="sv-popup-btn" onclick="openStreetView(${safeLat}, ${safeLng}, '${safeLabel}')">${PEGMAN_SVG}<span>Vista de Calle 360°</span></button>
+    <a class="sv-popup-btn" style="background:#fff;border-color:#cbd5e1" href="${directUrl}" target="_blank" rel="noopener noreferrer">↗ Google Maps</a>
+  </div>`;
+}
+
+function syncStreetViewUi(): void {
+  const barBtn = $('btnStreetView');
+  const banner = $('gpsSvBanner');
+  const mapEl = $('gpsMap');
+  if (barBtn) barBtn.classList.toggle('active', streetViewMode);
+  if (mapPegmanBtnEl) mapPegmanBtnEl.classList.toggle('active', streetViewMode);
+  if (banner) banner.classList.toggle('hidden', !streetViewMode);
+  if (mapEl) mapEl.classList.toggle('sv-cursor', streetViewMode);
+}
+
+function toggleStreetViewMode(force?: boolean): void {
+  initGpsMapIfNeeded();
+  streetViewMode = typeof force === 'boolean' ? force : !streetViewMode;
+  syncStreetViewUi();
+  if (streetViewMode) {
+    showToast('🟡 Vista de Calle activa: haz clic en cualquier punto del mapa o marcador para ver 360°', 'info');
+  }
+}
+
+function openStreetView(lat: number, lng: number, label = 'Ubicación seleccionada'): void {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    showToast('Coordenadas inválidas para Street View', 'err');
+    return;
+  }
+  const modal = $('streetViewModal');
+  const titleEl = $('svModalTitle');
+  const coordsEl = $('svModalCoords');
+  const extLink = $<HTMLAnchorElement>('svExtLink');
+  const iframe = $<HTMLIFrameElement>('svIframe');
+  if (!modal) return;
+
+  if (titleEl) titleEl.textContent = `Vista de Calle 360° — ${label}`;
+  if (coordsEl) coordsEl.textContent = `Coordenadas: ${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+  if (extLink) extLink.href = buildGoogleStreetViewUrl(lat, lng);
+  if (iframe) iframe.src = buildGoogleStreetViewEmbedUrl(lat, lng);
+  modal.classList.remove('hidden');
+}
+
+function openStreetViewAtMapCenter(): void {
+  initGpsMapIfNeeded();
+  if (!map) return;
+  const c = map.getCenter();
+  openStreetView(c.lat, c.lng, 'Centro actual del mapa');
+}
+
+function closeStreetViewModal(): void {
+  const modal = $('streetViewModal');
+  const iframe = $<HTMLIFrameElement>('svIframe');
+  if (modal) modal.classList.add('hidden');
+  if (iframe) iframe.src = 'about:blank';
+}
+
 function initGpsMapIfNeeded(): void {
   if (map) return;
   const container = $('gpsMap');
   if (!container) return;
 
-  map = L.map(container, { zoomControl: true, maxZoom: 22 }).setView([-25.2637, -57.5759], 12);
+  map = L.map(container, { zoomControl: true, maxZoom: 21 }).setView([-25.2637, -57.5759], 12);
 
-  const esriSat = L.tileLayer(
-    'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    { attribution: 'Esri Satellite', maxZoom: 22, maxNativeZoom: 17 }
+  // Google Satellite Hybrid (lyrs=y) with maxNativeZoom 18 & maxZoom 21 prevents gray tiles on deep zoom in Paraguay
+  const googleSatHybrid = L.tileLayer(
+    'https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}',
+    {
+      subdomains: ['0', '1', '2', '3'],
+      attribution: 'Google Satélite',
+      maxNativeZoom: 18,
+      maxZoom: 21,
+    }
   );
-  const esriLabels = L.tileLayer(
-    'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
-    { maxZoom: 22, maxNativeZoom: 17 }
-  );
-  satGrp = L.layerGroup([esriSat, esriLabels]);
+  satGrp = L.layerGroup([googleSatHybrid]);
 
   osmLay = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     attribution: '&copy; OpenStreetMap',
-    maxZoom: 22,
-    maxNativeZoom: 19,
+    maxNativeZoom: 18,
+    maxZoom: 21,
   });
 
   satGrp.addTo(map);
   mkLay = L.layerGroup().addTo(map);
+
+  // Floating yellow Pegman control directly on the map
+  const PegmanControl = L.Control.extend({
+    options: { position: 'topright' as L.ControlPosition },
+    onAdd(): HTMLElement {
+      const wrap = L.DomUtil.create('div', 'leaflet-bar');
+      wrap.style.border = 'none';
+      wrap.style.boxShadow = 'none';
+      const btn = L.DomUtil.create('button', 'sv-map-ctrl', wrap) as HTMLButtonElement;
+      btn.type = 'button';
+      btn.title = 'Vista de Calle 360° (Google Street View)';
+      btn.innerHTML = `<span style="display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:6px;background:#facc15;color:#0f172a;border:1px solid #ca8a04">${PEGMAN_SVG}</span><span>Vista de Calle</span>`;
+      L.DomEvent.disableClickPropagation(btn);
+      L.DomEvent.on(btn, 'click', () => {
+        toggleStreetViewMode();
+      });
+      mapPegmanBtnEl = btn;
+      return wrap;
+    },
+  });
+  new PegmanControl().addTo(map);
+
+  map.on('click', (ev: L.LeafletMouseEvent) => {
+    if (!streetViewMode) return;
+    openStreetView(ev.latlng.lat, ev.latlng.lng, 'Punto del mapa');
+  });
+
+  syncStreetViewUi();
 }
 
 function setMapLayer(layer: MapLayerMode): void {
@@ -3555,6 +3682,10 @@ function setMapLayer(layer: MapLayerMode): void {
     if (map.hasLayer(satGrp)) map.removeLayer(satGrp);
     if (!map.hasLayer(osmLay)) osmLay.addTo(map);
   }
+  const satBtn = $('btnLayerSat');
+  const osmBtn = $('btnLayerOsm');
+  if (satBtn) satBtn.className = layer === 'sat' ? 'btn btn-pri' : 'btn btn-dark';
+  if (osmBtn) osmBtn.className = layer === 'osm' ? 'btn btn-pri' : 'btn btn-dark';
 }
 
 function setGpsMode(mode: GpsMode): void {
@@ -3600,8 +3731,13 @@ async function refreshGps(autoCenter: boolean): Promise<void> {
         className: 'cp-gps-tip',
       });
       marker.bindPopup(
-        `<strong>${escapeHtml(g.empName)}</strong><br/>Sector: ${escapeHtml(g.sector)}<br/>Fecha: ${escapeHtml(g.date)} ${escapeHtml(g.time)}<br/>Precisión: ±${Math.round(g.accuracy)}m`
+        `<strong>${escapeHtml(g.empName)}</strong><br/>Sector: ${escapeHtml(g.sector)}<br/>Fecha: ${escapeHtml(g.date)} ${escapeHtml(g.time)}<br/>Precisión: ±${Math.round(g.accuracy)}m${buildStreetViewPopupActions(g.lat, g.lng, `${g.empName} (${g.sector})`)}`
       );
+      marker.on('click', () => {
+        if (streetViewMode) {
+          openStreetView(g.lat, g.lng, `${g.empName} (${g.sector})`);
+        }
+      });
       marker.addTo(mkLay);
       bounds.push([g.lat, g.lng]);
     }
@@ -3624,7 +3760,7 @@ async function refreshGps(autoCenter: boolean): Promise<void> {
 
         const first = pts[0];
         const last = pts[pts.length - 1];
-        L.circleMarker([first.lat, first.lng], {
+        const startMk = L.circleMarker([first.lat, first.lng], {
           radius: 7,
           color: '#fff',
           weight: 2,
@@ -3637,10 +3773,15 @@ async function refreshGps(autoCenter: boolean): Promise<void> {
             offset: [0, 8],
             className: 'cp-gps-tip',
           })
-          .bindPopup(`<strong>Inicio • ${escapeHtml(emp.name)}</strong><br/>${escapeHtml(first.t)}`)
-          .addTo(mkLay);
+          .bindPopup(
+            `<strong>Inicio • ${escapeHtml(emp.name)}</strong><br/>${escapeHtml(first.t)}${buildStreetViewPopupActions(first.lat, first.lng, `Inicio • ${emp.name}`)}`
+          );
+        startMk.on('click', () => {
+          if (streetViewMode) openStreetView(first.lat, first.lng, `Inicio • ${emp.name}`);
+        });
+        startMk.addTo(mkLay);
 
-        L.circleMarker([last.lat, last.lng], {
+        const endMk = L.circleMarker([last.lat, last.lng], {
           radius: 8,
           color: '#fff',
           weight: 2,
@@ -3653,8 +3794,13 @@ async function refreshGps(autoCenter: boolean): Promise<void> {
             offset: [0, -10],
             className: 'cp-gps-tip',
           })
-          .bindPopup(`<strong>Último • ${escapeHtml(emp.name)}</strong><br/>${escapeHtml(last.t)} (${pts.length} pts)`)
-          .addTo(mkLay);
+          .bindPopup(
+            `<strong>Último • ${escapeHtml(emp.name)}</strong><br/>${escapeHtml(last.t)} (${pts.length} pts)${buildStreetViewPopupActions(last.lat, last.lng, `Último • ${emp.name}`)}`
+          );
+        endMk.on('click', () => {
+          if (streetViewMode) openStreetView(last.lat, last.lng, `Último • ${emp.name}`);
+        });
+        endMk.addTo(mkLay);
       } catch (error) {
         handleFirestoreError(error, OperationType.GET, `gpsHistory/${histId}`);
       }
@@ -3717,6 +3863,9 @@ async function clearLogo(): Promise<void> {
     return;
   }
   try {
+    state.companyLogo = '';
+    applyBrandingAndRules();
+    saveLocalCache();
     await setDoc(doc(db, 'settings', 'company'), {
       companyLogo: '',
       wd: state.rules.wd,
@@ -3724,10 +3873,10 @@ async function clearLogo(): Promise<void> {
       sectors: getAllSectors().slice(0, SCHEMA_LIMITS.SECTORS_MAX),
       updatedAt: serverTimestamp(),
     });
-    showToast('Logo restaurado al predeterminado', 'info');
+    showToast('✓ Logo restaurado al predeterminado en toda la app', 'ok');
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'settings/company');
-    showToast('Error al quitar el logo', 'err');
+    showToast('Error al restaurar el logo', 'err');
   }
 }
 
@@ -4320,7 +4469,6 @@ async function mobResetPin(): Promise<void> {
 function mobLogout(): void {
   localStorage.removeItem(MOB_KEY);
   sessionStorage.removeItem(MOB_KEY);
-  mobExtraUnlockedForKey = '';
   stopGpsLoop();
   renderMobShell();
   showToast('Sesión cerrada — ingresa tu PIN para volver a entrar', 'info');
@@ -4338,7 +4486,6 @@ function shiftMobDate(delta: number): void {
   const mDate = $<HTMLInputElement>('mDate');
   if (!mDate) return;
   mDate.value = shiftDateStr(mDate.value || todayStr(), delta);
-  mobExtraUnlockedForKey = '';
   renderMob();
 }
 
@@ -4395,26 +4542,22 @@ interface NextMobPunchState {
   locked: boolean;
   slot: MarkSlot | null;
   label: string;
-  canUnlockExtra: boolean;
+  isExtraStage: boolean;
   extraPairsCount: number;
 }
 
-function getNextMobPunchState(
-  emp: EmployeeDoc,
-  effectiveDate: string,
-  mk?: AttendanceMarkDoc
-): NextMobPunchState {
+function getNextMobPunchState(mk?: AttendanceMarkDoc): NextMobPunchState {
   if (!mk || !mk.e1) {
-    return { locked: false, slot: 'e1', label: '1. Entrada Mañana', canUnlockExtra: false, extraPairsCount: 0 };
+    return { locked: false, slot: 'e1', label: '1. Entrada Mañana', isExtraStage: false, extraPairsCount: 0 };
   }
   if (!mk.s2) {
-    return { locked: false, slot: 's2', label: '2. Salida Almuerzo', canUnlockExtra: false, extraPairsCount: 0 };
+    return { locked: false, slot: 's2', label: '2. Salida Almuerzo', isExtraStage: false, extraPairsCount: 0 };
   }
   if (!mk.e3) {
-    return { locked: false, slot: 'e3', label: '3. Entrada Tarde', canUnlockExtra: false, extraPairsCount: 0 };
+    return { locked: false, slot: 'e3', label: '3. Entrada Tarde', isExtraStage: false, extraPairsCount: 0 };
   }
   if (!mk.s4) {
-    return { locked: false, slot: 's4', label: '4. Salida Final', canUnlockExtra: false, extraPairsCount: 0 };
+    return { locked: false, slot: 's4', label: '4. Salida Final', isExtraStage: false, extraPairsCount: 0 };
   }
 
   const extras = Array.isArray(mk.extraPunches) ? mk.extraPunches : [];
@@ -4426,20 +4569,19 @@ function getNextMobPunchState(
         locked: false,
         slot: `ex_${lastIdx}_out`,
         label: `${4 + lastIdx * 2 + 2}. Salida Extra ${lastIdx + 1}`,
-        canUnlockExtra: false,
+        isExtraStage: true,
         extraPairsCount: extras.length,
       };
     }
   }
 
-  const unlockKey = `${emp.id}_${effectiveDate}`;
-  if (mobExtraUnlockedForKey === unlockKey && extras.length < 20) {
+  if (extras.length < 100) {
     const nextIdx = extras.length;
     return {
       locked: false,
       slot: `ex_${nextIdx}_in`,
       label: `${4 + nextIdx * 2 + 1}. Entrada Extra ${nextIdx + 1}`,
-      canUnlockExtra: false,
+      isExtraStage: true,
       extraPairsCount: extras.length,
     };
   }
@@ -4448,18 +4590,13 @@ function getNextMobPunchState(
     locked: true,
     slot: null,
     label: '',
-    canUnlockExtra: extras.length < 20,
+    isExtraStage: true,
     extraPairsCount: extras.length,
   };
 }
 
 function unlockMobExtraShift(): void {
-  const emp = getActiveMobEmployee();
-  if (!emp) return;
-  const ctx = getEffectiveMobMarkContext(emp);
-  mobExtraUnlockedForKey = `${emp.id}_${ctx.dateStr}`;
-  renderMob();
-  showToast('Huella habilitada para marcar Hora Extra', 'ok');
+  void recordPunch();
 }
 
 function renderMob(): void {
@@ -4517,21 +4654,23 @@ function renderMob(): void {
     mMarks.innerHTML = html;
   }
 
-  const nextState = getNextMobPunchState(emp, dateStr, mk);
+  const nextState = getNextMobPunchState(mk);
 
   if (fpBtn) {
     fpBtn.classList.toggle('locked', nextState.locked);
   }
   if (extraBtn) {
-    extraBtn.classList.toggle('hidden', !nextState.locked || !nextState.canUnlockExtra);
+    const showExtraBtn = nextState.isExtraStage && !nextState.locked && Boolean(nextState.slot);
+    extraBtn.classList.toggle('hidden', !showExtraBtn);
+    if (showExtraBtn) {
+      extraBtn.textContent = `+ Agregar Otra Marcación (${nextState.label})`;
+    }
   }
   if (fpLbl) {
     if (!nextState.locked && nextState.slot) {
       fpLbl.textContent = `Mantén la huella para marcar: ${nextState.label}`;
-    } else if (nextState.extraPairsCount > 0) {
-      fpLbl.textContent = `Jornada completa (4/4 + ${nextState.extraPairsCount} turno(s) extra cerrados)`;
     } else {
-      fpLbl.textContent = 'Jornada completa (4/4 marcas registradas)';
+      fpLbl.textContent = 'Límite diario de marcaciones alcanzado';
     }
   }
 }
@@ -4557,7 +4696,7 @@ function renderMobHours(): void {
     const hasAny = Boolean(
       mk && (mk.e1 || mk.s2 || mk.e3 || mk.s4 || (mk.extraPunches && mk.extraPunches.length))
     );
-    const { workedSec, normSec, baseExtSec, extraPunchesSec, extSec, crossedMidnight } = computeDayHours(
+    const { workedSec, normSec, extraPunchesSec, extSec, crossedMidnight } = computeDayHours(
       mk,
       d,
       state.rules,
@@ -4570,6 +4709,10 @@ function renderMobHours(): void {
       const nightTag = crossedMidnight ? ' • 🌙 Nocturno' : '';
       const ts = mk.punchTs || {};
       const extras = Array.isArray(mk.extraPunches) ? mk.extraPunches : [];
+      const dow = getDayOfWeek(d);
+      const dayNormalCapH = dow === 0 ? 0 : dow === 6 ? (state.rules.sat ?? 4) : (state.rules.wd ?? 8);
+      const normCapLabel = dayNormalCapH > 0 ? `Normales (hasta ${dayNormalCapH}h)` : 'Normales (Dom. 0h)';
+      const extCapLabel = dayNormalCapH > 0 ? `Extras (> ${dayNormalCapH}h)` : 'Extras (Domingo 100%)';
 
       const compactRow = (lbl: string, val?: string, ms?: number, isExtra = false) =>
         `<div class="mob-mark-row${isExtra ? ' extra' : ''}">
@@ -4587,19 +4730,21 @@ function renderMobHours(): void {
           )
           .join('');
         amberHtml = `<div class="mh-amber-box">
-          <div style="font-weight:800;color:#92400e;font-size:11px;margin-bottom:4px">⏱️ Turnos de Hora Extra</div>
+          <div style="font-weight:800;color:#92400e;font-size:11px;margin-bottom:4px">⏱️ Marcas Adicionales (5ª en adelante)</div>
           ${extraRows}
           <div style="display:flex;justify-content:space-between;align-items:center;margin-top:5px;padding-top:4px;border-top:1px dashed #fcd34d;font-size:11px;color:#92400e;font-weight:700">
-            <span>Subtotal Horas Extra</span>
+            <span>Subtotal Marcas Adicionales</span>
             <span>${fmtHMS(extraPunchesSec)}</span>
           </div>
         </div>`;
       }
 
+      const totalPairsCount = (mk.e1 || mk.s2 ? 1 : 0) + (mk.e3 || mk.s4 ? 1 : 0) + extras.length;
+
       items.push(`<div class="mh-card">
-        <div style="display:flex;justify-content:space-between;align-items:center;font-weight:800;margin-bottom:5px;font-size:11.5px">
+        <div style="display:flex;justify-content:space-between;align-items:center;font-weight:800;margin-bottom:5px;font-size:11.5px;gap:6px">
           <span>${escapeHtml(d)}${nightTag}${closedTag}</span>
-          <span style="color:#2563eb">Norm: ${fmtHMS(normSec)} • Ext base: ${fmtHMS(baseExtSec)}</span>
+          <span style="color:#2563eb;font-size:11px">${totalPairsCount} par${totalPairsCount === 1 ? '' : 'es'} registrado${totalPairsCount === 1 ? '' : 's'}</span>
         </div>
         <div>
           ${compactRow('1. Entrada Mañana', mk.e1, ts.e1)}
@@ -4608,12 +4753,19 @@ function renderMobHours(): void {
           ${compactRow('4. Salida Final', mk.s4, ts.s4)}
         </div>
         ${amberHtml}
-        <div class="mh-total-bar">
-          <div>
-            <div>Total Acumulado del Día</div>
-            <div style="font-size:10px;color:#cbd5e1;font-weight:500">Norm: ${fmtHMS(normSec)} • Extras: ${fmtHMS(extSec)}</div>
+        <div class="mh-total-bar" style="flex-direction:column;align-items:stretch;gap:4px">
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:10.5px;color:#cbd5e1;font-weight:600">
+            <span>${normCapLabel}</span>
+            <span style="color:#f8fafc">${fmtHMS(normSec)}</span>
           </div>
-          <span style="color:#4ade80;font-size:12.5px">${fmtHMS(workedSec)}</span>
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:10.5px;color:#fde68a;font-weight:600">
+            <span>${extCapLabel}</span>
+            <span style="color:#fbbf24">${fmtHMS(extSec)}</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid rgba(255,255,255,.15);padding-top:4px;margin-top:2px">
+            <span style="font-size:11.5px;font-weight:800">Total Acumulado del Día</span>
+            <span style="color:#4ade80;font-size:12.5px;font-weight:800">${fmtHMS(workedSec)}</span>
+          </div>
         </div>
       </div>`);
     }
@@ -4637,10 +4789,7 @@ function renderMobHours(): void {
 // === Biometric Fingerprint Punch ===
 function fpDown(): void {
   const btn = $('fpBtn');
-  if (btn?.classList.contains('locked')) {
-    showToast('Jornada completa — toca "+ Marcar Hora Extra" para habilitar un turno extra', 'info');
-    return;
-  }
+  if (btn?.classList.contains('locked')) return;
   if (btn) btn.classList.add('scan');
   fpHolding = true;
   if (fpHoldTimer) window.clearTimeout(fpHoldTimer);
@@ -4688,9 +4837,9 @@ async function recordPunch(): Promise<void> {
     return;
   }
 
-  const nextState = getNextMobPunchState(emp, dateStr, existingMark);
+  const nextState = getNextMobPunchState(existingMark);
   if (nextState.locked || !nextState.slot) {
-    showToast('Jornada completa — toca "+ Marcar Hora Extra" para registrar un turno extra', 'info');
+    showToast('Se alcanzó el máximo diario de marcaciones registradas', 'info');
     return;
   }
 
@@ -4784,11 +4933,6 @@ async function recordPunch(): Promise<void> {
         punchTs: nextTs,
         extraPunches: nextExtras,
       };
-    }
-
-    if (exInfo && exInfo.field === 'in') {
-      // Consumed unlock; exit will remain unlocked automatically until closed, then fingerprint locks again
-      mobExtraUnlockedForKey = '';
     }
 
     saveLocalCache();
@@ -5006,6 +5150,10 @@ Object.assign(window, {
   refreshGps,
   setMapLayer,
   centerGps,
+  toggleStreetViewMode,
+  openStreetView,
+  openStreetViewAtMapCenter,
+  closeStreetViewModal,
   setRankingMode,
   setRankingDateFilter,
   toggleAllRankingSelection,
