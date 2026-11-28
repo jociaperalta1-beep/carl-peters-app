@@ -4615,9 +4615,13 @@ function renderMob(): void {
   const fpBtn = $('fpBtn');
   const extraBtn = $('btnMobAddExtra');
   const nightBanner = $('mobNightBanner');
+  const userMarqueeText = $('mobUserMarqueeText');
 
   if (mNorm) mNorm.textContent = fmtHMS(normSec);
   if (mExt) mExt.textContent = fmtHMS(extSec);
+  if (userMarqueeText && userMarqueeText.textContent !== emp.name) {
+    userMarqueeText.textContent = emp.name;
+  }
 
   if (nightBanner) {
     if (isOvernightAnchored) {

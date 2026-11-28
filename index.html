@@ -99,14 +99,14 @@ table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:7px 8px;b
 .mob-col{background:#e2e8f0;padding:12px;display:flex;justify-content:center}.phone{width:100%;max-width:360px;background:#0f172a;border-radius:28px;padding:10px}
 .screen{position:relative;background:#f8fafc;border-radius:20px;overflow:hidden;min-height:640px;display:flex;flex-direction:column}
 .lock-ico{width:32px;height:32px;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:rgba(30,41,59,.9);color:#fff;font-size:14px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
-.mob-head{background:#0f172a;color:#fff;padding:11px 12px}.mob-head-row{display:flex;justify-content:space-between;align-items:center;gap:8px}
-.live-tag{font-size:11px;font-weight:700;margin-top:2px}.live-tag.on{color:#4ade80}.live-tag.off{color:#f87171}
-.mob-body{padding:10px;display:flex;flex-direction:column;gap:8px;flex:1}
+.mob-head{background:#0f172a;color:#fff;padding:8px 11px}.mob-head-row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.live-tag{font-size:10.5px;font-weight:700;margin-top:1px}.live-tag.on{color:#4ade80}.live-tag.off{color:#f87171}
+.mob-body{padding:7px 9px;display:flex;flex-direction:column;gap:6px;flex:1}
 .mob-auth{padding:12px;display:flex;flex-direction:column;gap:10px;flex:1;background:linear-gradient(180deg,#0f172a 0%,#1e293b 28%,#f8fafc 28.2%)}
-.tabs-2{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:#e2e8f0;padding:3px;border-radius:8px}
-.tab-btn{border:none;background:transparent;padding:7px;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer}.tab-btn.active{background:var(--acc);color:#fff}
-.fp-zone{margin-top:auto;background:#fff;border:1px solid var(--bdr);border-radius:14px;padding:12px;text-align:center}
-.fp-btn{width:84px;height:84px;border-radius:50%;border:3px solid var(--acc);background:#0f172a;color:#38bdf8;margin:8px auto;display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation;transition:transform .12s,border-color .12s,color .12s}
+.tabs-2{display:grid;grid-template-columns:1fr 1fr;gap:5px;background:#e2e8f0;padding:3px;border-radius:8px}
+.tab-btn{border:none;background:transparent;padding:6px;border-radius:6px;font-size:11.5px;font-weight:700;cursor:pointer}.tab-btn.active{background:var(--acc);color:#fff}
+.fp-zone{margin-top:0;background:#fff;border:1px solid var(--bdr);border-radius:12px;padding:8px 10px;text-align:center}
+.fp-btn{width:66px;height:66px;border-radius:50%;border:3px solid var(--acc);background:#0f172a;color:#38bdf8;margin:5px auto;display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation;transition:transform .12s,border-color .12s,color .12s}
 .fp-btn.scan{border-color:var(--ok);color:#4ade80;transform:scale(.93)}
 .cp-toast-host{position:fixed;bottom:16px;right:16px;z-index:220;display:flex;flex-direction:column;gap:6px;max-width:320px;pointer-events:none}
 .cp-toast{padding:10px 14px;border-radius:10px;color:#fff;font-size:12px;font-weight:700;box-shadow:0 8px 24px rgba(15,23,42,.28);transition:opacity .25s}
@@ -171,16 +171,20 @@ body.mob-only .screen{border-radius:0!important;min-height:100vh!important;flex:
 .cover-stage{position:relative;width:100%;height:calc(100vh - 76px);min-height:520px;border-radius:16px;overflow:hidden;border:1px solid #d5e3f8;background:radial-gradient(circle at 15% 18%,rgba(37,99,235,.13) 0%,transparent 46%),radial-gradient(circle at 86% 82%,rgba(30,64,175,.15) 0%,transparent 50%),linear-gradient(135deg,#ffffff 0%,#f5f9ff 42%,#e6f0ff 78%,#d8e8ff 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.95),0 10px 28px rgba(15,23,42,.06)}
 .cover-stage::before{content:"";position:absolute;inset:0;background-image:radial-gradient(rgba(30,64,175,.07) 1px,transparent 1px);background-size:28px 28px;pointer-events:none}
 .cover-marquee-title{position:absolute;top:50%;left:0;white-space:nowrap;font-family:'Segoe UI',system-ui,-apple-system,BlinkMacSystemFont,sans-serif;font-size:clamp(42px,6.2vw,84px);font-weight:900;letter-spacing:.14em;color:#0f2557;background:linear-gradient(135deg,#0b1d45 0%,#16367a 55%,#1e40af 100%);-webkit-background-clip:text;-webkit-text-fill-color:transparent;filter:drop-shadow(0 8px 22px rgba(15,37,87,.14));user-select:none;will-change:transform}
-.mob-marks-box{margin:0;padding:8px 10px;font-size:11.5px;display:grid;gap:2px}
-.mob-mark-row{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:3px 4px;border-bottom:1px solid #f1f5f9;max-width:295px;width:100%;margin:0 auto}
+.mob-marks-box{margin:0;padding:5px 8px;font-size:11px;display:grid;gap:1px;max-height:142px;overflow-y:auto}
+.mob-mark-row{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:2.5px 4px;border-bottom:1px solid #f1f5f9;max-width:295px;width:100%;margin:0 auto}
 .mob-mark-row:last-child{border-bottom:none}
-.mob-mark-row.extra{background:#fffbeb;border-radius:6px;border-bottom:1px solid #fde68a;margin-top:2px}
-.mob-mark-lbl{color:#475569;font-weight:700;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mob-mark-val{font-size:11.5px;font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
+.mob-mark-row.extra{background:#fffbeb;border-radius:5px;border-bottom:1px solid #fde68a;margin-top:1px}
+.mob-mark-row .lbl,.mob-mark-lbl{color:#475569;font-weight:700;font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mob-mark-row .val,.mob-mark-val{font-size:11px;font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums;color:#0f172a}
+.mob-mark-row .val.empty{color:#94a3b8;font-weight:600}
 .fp-btn.locked{border-color:#94a3b8;background:#334155;color:#cbd5e1;opacity:.6;cursor:not-allowed}
-.mob-extra-btn{width:100%;justify-content:center;padding:9px 12px;font-size:12px;margin-top:8px;background:#d97706;color:#fff;border-radius:10px;box-shadow:0 4px 12px rgba(217,119,6,.25)}
+.mob-extra-btn{width:100%;justify-content:center;padding:7px 10px;font-size:11.5px;margin-top:5px;background:#d97706;color:#fff;border-radius:9px;box-shadow:0 3px 10px rgba(217,119,6,.24)}
 .mob-extra-btn:hover{background:#b45309}
-.mob-night-banner{background:#fef3c7;color:#92400e;border:1px solid #f59e0b;border-radius:9px;padding:6px 8px;font-size:11px;font-weight:700;text-align:center;line-height:1.35}
+.mob-user-marquee{position:relative;width:100%;height:22px;overflow:hidden;pointer-events:none;user-select:none;display:flex;align-items:center;-webkit-mask-image:linear-gradient(90deg,transparent 0%,#000 12%,#000 88%,transparent 100%);mask-image:linear-gradient(90deg,transparent 0%,#000 12%,#000 88%,transparent 100%)}
+.mob-user-marquee-text{position:absolute;left:0;white-space:nowrap;font-size:12px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;background:linear-gradient(90deg,#1e3a8a 0%,#2563eb 52%,#0f172a 100%);-webkit-background-clip:text;-webkit-text-fill-color:transparent;opacity:.75;will-change:transform,left;animation:mobUserGlide 11s linear infinite}
+@keyframes mobUserGlide{0%{left:0;transform:translateX(-100%)}100%{left:100%;transform:translateX(0)}}
+.mob-night-banner{background:#fef3c7;color:#92400e;border:1px solid #f59e0b;border-radius:8px;padding:5px 7px;font-size:10.5px;font-weight:700;text-align:center;line-height:1.3}
 .mh-card{background:#fff;border:1px solid var(--bdr);border-radius:10px;padding:8px;font-size:11px;display:grid;gap:6px}
 .mh-amber-box{background:#fffbeb;border:1px solid #f59e0b;border-radius:8px;padding:7px 8px;display:grid;gap:3px}
 .mh-total-bar{background:#0f172a;color:#fff;border-radius:7px;padding:6px 8px;display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:800}
@@ -961,25 +965,28 @@ body.mob-only .screen{border-radius:0!important;min-height:100vh!important;flex:
             <button type="button" id="subPunchBtn" class="tab-btn active" onclick="setMobSub('punch')">☝ Marcar Hora</button>
             <button type="button" id="subHoursBtn" class="tab-btn" onclick="setMobSub('hours')">📊 Mis Horas</button>
           </div>
-          <div id="subPunch" style="display:flex;flex-direction:column;gap:8px;flex:1">
-            <div style="display:flex;gap:6px;align-items:center">
-              <button type="button" class="btn btn-out" onclick="shiftMobDate(-1)">◀</button>
-              <input id="mDate" type="date" onchange="renderMob()"/>
-              <button type="button" class="btn btn-out" onclick="shiftMobDate(1)">▶</button>
+          <div id="subPunch" style="display:flex;flex-direction:column;gap:5px;flex:1">
+            <div style="display:flex;gap:5px;align-items:center">
+              <button type="button" class="btn btn-out" style="padding:5px 9px" onclick="shiftMobDate(-1)">◀</button>
+              <input id="mDate" type="date" style="padding:5px 8px;font-size:12px" onchange="renderMob()"/>
+              <button type="button" class="btn btn-out" style="padding:5px 9px" onclick="shiftMobDate(1)">▶</button>
             </div>
             <div id="mobNightBanner" class="mob-night-banner hidden"></div>
-            <div class="grid-3" style="grid-template-columns:1fr 1fr">
-              <div class="card" style="margin:0;padding:8px;text-align:center"><div id="mNorm" style="font-weight:800">00h 00m 00s</div><span style="font-size:11px;color:var(--mut)">Normales</span></div>
-              <div class="card" style="margin:0;padding:8px;text-align:center"><div id="mExt" style="font-weight:800;color:var(--acc)">00h 00m 00s</div><span style="font-size:11px;color:var(--mut)">Extras</span></div>
+            <div class="grid-3" style="grid-template-columns:1fr 1fr;gap:6px">
+              <div class="card" style="margin:0;padding:5px 6px;text-align:center"><div id="mNorm" style="font-weight:800;font-size:12.5px">00h 00m 00s</div><span style="font-size:10px;color:var(--mut)">Normales</span></div>
+              <div class="card" style="margin:0;padding:5px 6px;text-align:center"><div id="mExt" style="font-weight:800;font-size:12.5px;color:var(--acc)">00h 00m 00s</div><span style="font-size:10px;color:var(--mut)">Extras</span></div>
             </div>
             <div id="mMarks" class="card mob-marks-box"></div>
+            <div id="mobUserMarquee" class="mob-user-marquee" aria-hidden="true">
+              <span id="mobUserMarqueeText" class="mob-user-marquee-text"></span>
+            </div>
             <div class="fp-zone">
-              <div id="fpLbl" style="font-size:12px;font-weight:700">Tocar huella para marcar</div>
+              <div id="fpLbl" style="font-size:11.5px;font-weight:700">Tocar huella para marcar</div>
               <button type="button" id="fpBtn" class="fp-btn" aria-label="Huella" onpointerdown="fpDown()" onpointerup="fpUp()" onpointerleave="fpCancel()">
-                <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0015.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 008 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4"/></svg>
+                <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0015.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 008 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4"/></svg>
               </button>
               <button type="button" id="btnMobAddExtra" class="btn mob-extra-btn hidden" onclick="unlockMobExtraShift()">+ Agregar Otra Marcación</button>
-              <div id="fpMsg" style="font-size:11px;color:var(--mut);margin-top:4px">GPS activo cada 10s</div>
+              <div id="fpMsg" style="font-size:10px;color:var(--mut);margin-top:3px">GPS activo cada 10s</div>
             </div>
           </div>
           <div id="subHours" class="hidden" style="display:flex;flex-direction:column;gap:8px;flex:1">
