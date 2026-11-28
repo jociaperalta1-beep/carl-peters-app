@@ -874,6 +874,32 @@ body.mob-only .screen{border-radius:0!important;min-height:100dvh!important;over
           </div>
         </div>
         <div class="card">
+          <div class="card-top">
+            <strong>👑 Administradores Autorizados (Acceso Completo sin Restricciones)</strong>
+            <span id="cfgAdminCount" class="pill-ok">1 principal</span>
+          </div>
+          <p style="font-size:12px;color:#475569;margin-bottom:10px">Agrega aquí el correo de Google de cualquier otro Administrador al que le entregues el sistema. Tendrá exactamente los mismos permisos para liquidar salarios, cerrar períodos, editar horas, ver GPS y gestionar funcionarios.</p>
+          <div class="grid-3" style="align-items:end;margin-bottom:10px">
+            <div>
+              <label>Correo Google del Administrador</label>
+              <input id="cfgAdminEmail" type="email" placeholder="ej. admin.empresa@gmail.com" maxlength="120"/>
+            </div>
+            <div>
+              <label>Nombre / Cargo (opcional)</label>
+              <input id="cfgAdminLabel" type="text" placeholder="ej. Administrador General" maxlength="80"/>
+            </div>
+            <div>
+              <button type="button" class="btn btn-ok" style="width:100%;justify-content:center" onclick="addAuthorizedAdmin()">➕ Autorizar Administrador</button>
+            </div>
+          </div>
+          <div style="overflow-x:auto">
+            <table>
+              <thead><tr><th>Correo Google</th><th>Nombre / Cargo</th><th>Estado</th><th>Acción</th></tr></thead>
+              <tbody id="cfgAdminBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card">
           <div class="card-top"><strong>Jornada y Reinicio de Base</strong></div>
           <div class="grid-3" style="margin-bottom:10px">
             <div><label>Horas Normales Lun–Vie</label><input id="cfgWd" type="number" step="0.5" value="8" onchange="saveRules()"/></div>

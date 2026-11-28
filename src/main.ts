@@ -45,6 +45,7 @@ import {
 } from './receipts';
 import {
   OperationType,
+  type AdminEmailDoc,
   type AdminTab,
   type AppState,
   type AttendanceMarkDoc,
@@ -104,6 +105,8 @@ interface PulledSalaryContext {
   normalSec: number;
   extraSec: number;
   previousBalance: number;
+  pulledDates: string[];
+  pulledMarkIds: string[];
 }
 
 const MASTER_PIN = '5722677';
@@ -208,6 +211,8 @@ let pulledSalary: PulledSalaryContext = {
   normalSec: 0,
   extraSec: 0,
   previousBalance: 0,
+  pulledDates: [],
+  pulledMarkIds: [],
 };
 
 // PWA Install & Share State
@@ -244,6 +249,7 @@ function loadLocalCache(): AppState {
         gpsLive: parsed.gpsLive && typeof parsed.gpsLive === 'object' ? parsed.gpsLive : {},
         payrolls: Array.isArray(parsed.payrolls) ? parsed.payrolls : [],
         expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
+        adminEmails: Array.isArray(parsed.adminEmails) ? parsed.adminEmails : [],
       };
     }
   } catch {
@@ -258,6 +264,7 @@ function loadLocalCache(): AppState {
     gpsLive: {},
     payrolls: [],
     expenses: [],
+    adminEmails: [],
   };
 }
 
@@ -814,11 +821,18 @@ async function handleGoogleAuthToggle(): Promise<void> {
   await triggerGoogleSignIn();
 }
 
+function isBootstrappedEmail(email?: string | null): boolean {
+  return (email || '').trim().toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+}
+
 async function triggerGoogleSignIn(): Promise<void> {
   try {
     const user = await signInWithGoogle();
+    currentUser = user;
+    isCloudAdmin = await checkIsAdminUser(user);
+    updateConnectionBadges();
     showToast(`Conectado como ${user.email || 'usuario'}`, 'ok');
-    if (user.email === BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified) {
+    if (isCloudAdmin) {
       const wasLocked = localStorage.getItem(ADM_KEY) !== '1';
       localStorage.setItem(ADM_KEY, '1');
       syncAdminLockUI();
@@ -845,13 +859,72 @@ function detachListeners(): void {
   fbConnected = false;
 }
 
+const ADMIN_EMAIL_PATTERN = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/;
+
 async function checkIsAdminUser(user: User): Promise<boolean> {
   if (!user.emailVerified) return false;
-  if (user.email === BOOTSTRAPPED_ADMIN_EMAIL) return true;
+  if (isBootstrappedEmail(user.email)) return true;
   try {
-    const snap = await getDoc(doc(db, 'admins', user.uid));
-    return snap.exists();
+    const uidSnap = await getDoc(doc(db, 'admins', user.uid));
+    if (uidSnap.exists()) return true;
   } catch {
+    // ignore and check email registry
+  }
+  const normalizedEmail = (user.email || '').trim().toLowerCase();
+  if (normalizedEmail && ADMIN_EMAIL_PATTERN.test(normalizedEmail)) {
+    try {
+      const emailSnap = await getDoc(doc(db, 'adminEmails', normalizedEmail));
+      if (emailSnap.exists()) return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+async function ensureCloudAdminSession(actionLabel: string): Promise<boolean> {
+  const existingUser = currentUser || auth.currentUser;
+  if (existingUser) {
+    currentUser = existingUser;
+    isCloudAdmin = await checkIsAdminUser(existingUser);
+    updateConnectionBadges();
+    if (isCloudAdmin) return true;
+  }
+
+  const wrongAccountMsg = existingUser?.email
+    ? `Estás conectado con ${existingUser.email}, que todavía no está autorizada como Administrador. Cambia a una cuenta Google Administradora autorizada o agrega este correo en Configuración → Administradores Autorizados para ${actionLabel}.`
+    : `Para ${actionLabel}, inicia sesión con tu cuenta Google de Administrador autorizada.`;
+
+  const proceed = await openModal({
+    title: existingUser ? 'Cuenta Google Administradora requerida' : 'Conectar Google Administrador',
+    body: wrongAccountMsg,
+    confirmText: existingUser ? '🔄 Cambiar Cuenta Google' : '🔐 Conectar con Google',
+    confirmClass: 'btn-ok',
+  });
+  if (!proceed) return false;
+
+  try {
+    const signedUser = await signInWithGoogle();
+    currentUser = signedUser;
+    isCloudAdmin = await checkIsAdminUser(signedUser);
+    updateConnectionBadges();
+    if (!isCloudAdmin) {
+      showToast(
+        `La cuenta ${signedUser.email || ''} aún no está autorizada. Agrégala en Configuración → Administradores Autorizados.`,
+        'err'
+      );
+      return false;
+    }
+    localStorage.setItem(ADM_KEY, '1');
+    syncAdminLockUI();
+    await attachFirestoreListeners(signedUser);
+    showToast(`✓ Sesión Google Admin verificada (${signedUser.email})`, 'ok');
+    return true;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!msg.includes('popup-closed-by-user')) {
+      showToast(`No se pudo conectar Google Administrador: ${msg}`, 'err');
+    }
     return false;
   }
 }
@@ -1011,6 +1084,114 @@ async function attachFirestoreListeners(user: User): Promise<void> {
         (error) => handleFirestoreError(error, OperationType.LIST, 'expenses')
       )
     );
+    // 7. Authorized Admin Emails (Admin only)
+    unsubs.push(
+      onSnapshot(
+        collection(db, 'adminEmails'),
+        (snap) => {
+          fbConnected = true;
+          state.adminEmails = snap.docs
+            .map((d) => ({ ...(d.data() as AdminEmailDoc), email: d.id }))
+            .sort((a, b) => a.email.localeCompare(b.email));
+          saveLocalCache();
+          renderAuthorizedAdmins();
+        },
+        (error) => handleFirestoreError(error, OperationType.LIST, 'adminEmails')
+      )
+    );
+  }
+}
+
+function renderAuthorizedAdmins(): void {
+  const body = $('cfgAdminBody');
+  const countEl = $('cfgAdminCount');
+  if (!body) return;
+
+  const extras = (state.adminEmails || []).filter(
+    (a) => a.email.toLowerCase() !== BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()
+  );
+  const totalCount = 1 + extras.length;
+  if (countEl) {
+    countEl.textContent =
+      totalCount === 1 ? '1 principal' : `${totalCount} administradores activos`;
+  }
+
+  const primaryRow = `<tr>
+    <td><strong>${escapeHtml(BOOTSTRAPPED_ADMIN_EMAIL)}</strong></td>
+    <td>Administrador Principal</td>
+    <td><span class="pill-ok">✓ Acceso Total</span></td>
+    <td style="color:#94a3b8;font-size:11px">Principal</td>
+  </tr>`;
+
+  const extraRows = extras.map(
+    (a) => `<tr>
+      <td><strong>${escapeHtml(a.email)}</strong></td>
+      <td>${escapeHtml(a.label || 'Administrador Autorizado')}</td>
+      <td><span class="pill-ok">✓ Acceso Total</span></td>
+      <td><button type="button" class="btn btn-err btn-sm" onclick="removeAuthorizedAdmin('${escapeHtml(a.email)}')">🗑️ Quitar</button></td>
+    </tr>`
+  );
+
+  body.innerHTML = primaryRow + extraRows.join('');
+}
+
+async function addAuthorizedAdmin(): Promise<void> {
+  if (!(await ensureCloudAdminSession('autorizar nuevos administradores'))) return;
+  if (!currentUser) return;
+
+  const emailEl = $<HTMLInputElement>('cfgAdminEmail');
+  const labelEl = $<HTMLInputElement>('cfgAdminLabel');
+  const email = (emailEl?.value || '').trim().toLowerCase();
+  const label = (labelEl?.value || 'Administrador').trim().slice(0, 80);
+
+  if (!email || email.length < 5 || email.length > 120 || !ADMIN_EMAIL_PATTERN.test(email)) {
+    showToast('Ingresa un correo Google válido (ej. admin@gmail.com)', 'err');
+    return;
+  }
+  if (email === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()) {
+    showToast('Ese correo ya es el Administrador Principal', 'info');
+    return;
+  }
+
+  const addedBy = (currentUser.email || BOOTSTRAPPED_ADMIN_EMAIL).trim().slice(0, 120);
+  try {
+    await setDoc(doc(db, 'adminEmails', email), {
+      email,
+      label,
+      addedBy,
+      createdAt: serverTimestamp(),
+    });
+    if (emailEl) emailEl.value = '';
+    if (labelEl) labelEl.value = '';
+    showToast(`✓ ${email} autorizado como Administrador con acceso completo`, 'ok');
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `adminEmails/${email}`);
+    showToast('No se pudo autorizar el correo en Firestore', 'err');
+  }
+}
+
+async function removeAuthorizedAdmin(emailKey: string): Promise<void> {
+  if (!(await ensureCloudAdminSession('quitar administradores'))) return;
+  const email = (emailKey || '').trim().toLowerCase();
+  if (!email || !ADMIN_EMAIL_PATTERN.test(email)) return;
+  if (email === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()) {
+    showToast('No se puede quitar el Administrador Principal', 'err');
+    return;
+  }
+  const ok = await openModal({
+    title: 'Quitar Administrador Autorizado',
+    body: `¿Deseas revocar los permisos de Administrador a ${email}?`,
+    confirmText: 'Sí, quitar',
+    confirmClass: 'btn-err',
+  });
+  if (!ok) return;
+
+  try {
+    await deleteDoc(doc(db, 'adminEmails', email));
+    showToast(`✓ Permiso de administrador revocado para ${email}`, 'ok');
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `adminEmails/${email}`);
+    showToast('No se pudo revocar el permiso en Firestore', 'err');
   }
 }
 
@@ -1805,6 +1986,8 @@ function resetSalaryViewToZero(silent = true): void {
     normalSec: 0,
     extraSec: 0,
     previousBalance: 0,
+    pulledDates: [],
+    pulledMarkIds: [],
   };
   const setVal = (id: string, val: string) => {
     const el = $<HTMLInputElement>(id);
@@ -1825,6 +2008,7 @@ function resetSalaryViewToZero(silent = true): void {
     periodBadge.className = 'pill-blue';
   }
   recalcSalaryLive();
+  renderCal();
   if (!silent) showToast('Pantalla de Pago de Salario limpia', 'info');
 }
 
@@ -1911,14 +2095,23 @@ async function pullHoursSinceLastClose(silent = false): Promise<void> {
   let normalSec = 0;
   let extraSec = 0;
   let daysCount = 0;
+  const pulledDates: string[] = [];
+  const pulledMarkIds: string[] = [];
 
   for (const mk of openMarks) {
+    const hasAnyPunch = Boolean(
+      mk.e1 || mk.s2 || mk.e3 || mk.s4 || (mk.extraPunches && mk.extraPunches.length > 0)
+    );
     const { workedSec, normSec, extSec } = computeDayHours(
       mk,
       mk.date,
       state.rules,
       mk.date === today || mk.date === yesterday
     );
+    if (workedSec > 0 || hasAnyPunch) {
+      pulledDates.push(mk.date);
+      pulledMarkIds.push(mk.id);
+    }
     if (workedSec > 0) {
       daysCount++;
       normalSec += normSec;
@@ -1943,6 +2136,8 @@ async function pullHoursSinceLastClose(silent = false): Promise<void> {
     normalSec,
     extraSec,
     previousBalance: storedCarry,
+    pulledDates,
+    pulledMarkIds,
   };
 
   // Auto-pull employee's IPS status & Gs. amount (CON IPS -> emp.ipsAmount; SIN IPS -> 0)
@@ -1961,9 +2156,13 @@ async function pullHoursSinceLastClose(silent = false): Promise<void> {
   }
 
   recalcSalaryLive();
+  renderCal();
   if (!silent) {
     const ipsMsg = emp.hasIps ? ` • IPS: ${fmtGs(emp.ipsAmount ?? 0)}` : ' • SIN IPS';
-    showToast(`Horas estiradas: ${fmtHoursDec(normalSec)} norm. + ${fmtHoursDec(extraSec)} extras${ipsMsg}`, 'ok');
+    showToast(
+      `Horas extraídas: ${fmtHoursDec(normalSec)} norm. + ${fmtHoursDec(extraSec)} extras${ipsMsg} • Calendario en 0h`,
+      'ok'
+    );
   }
 }
 
@@ -1986,6 +2185,8 @@ function getCurrentSalaryCalc() {
           normalSec: 0,
           extraSec: 0,
           previousBalance: pulledSalary.employeeId === '' ? 0 : Number(emp?.carryOverBalance || 0),
+          pulledDates: [],
+          pulledMarkIds: [],
         };
 
   const extraUnitRate = hourlyRate * (1 + overtimePct / 100);
@@ -2042,10 +2243,8 @@ function recalcSalaryLive(): void {
 }
 
 async function liquidateAndClosePeriod(): Promise<void> {
-  if (!currentUser || !isCloudAdmin) {
-    showToast('Solo el Administrador conectado con Google puede liquidar y cerrar períodos', 'err');
-    return;
-  }
+  if (!(await ensureCloudAdminSession('liquidar y cerrar períodos'))) return;
+  if (!currentUser) return;
   const c = getCurrentSalaryCalc();
   if (!c.emp) {
     showToast('Selecciona un funcionario', 'err');
@@ -2053,7 +2252,7 @@ async function liquidateAndClosePeriod(): Promise<void> {
   }
   const ok = await openModal({
     title: `Liquidar y Cerrar Período — ${c.emp.name}`,
-    body: `Se registrará el pago por ${fmtGs(c.netTotal)} (${c.periodStart} al ${c.periodEnd}), Descuento IPS: ${fmtGs(c.ipsDeduction)}, se dejará el Saldo Anterior en 0 Gs. y se cerrarán estas fechas en Calendario & PDF.`,
+    body: `Se registrará el pago por ${fmtGs(c.netTotal)} (${c.periodStart} al ${c.periodEnd}), Descuento IPS: ${fmtGs(c.ipsDeduction)}, se dejará el Saldo Anterior en 0 Gs. y el Calendario quedará en 00h 00m 00s hasta una nueva marcación.`,
     confirmText: '✅ Confirmar Liquidación y Cierre',
     confirmClass: 'btn-ok',
   });
@@ -2061,6 +2260,18 @@ async function liquidateAndClosePeriod(): Promise<void> {
 
   const payrollId = generateDocId('pay');
   const summaryText = `Liquidación salarial ${c.periodStart} al ${c.periodEnd} (${c.daysCount} días). Norm: ${fmtHoursDec(c.normalSec)} × ${fmtGs(c.hourlyRate)}. Ext: ${fmtHoursDec(c.extraSec)} × ${fmtGs(c.extraUnitRate)} (+${c.overtimePct}%). IPS: ${fmtGs(c.ipsDeduction)}.`;
+  const today = todayStr();
+  const prevClosed = c.emp.lastClosedDate || '';
+  // If closing through today, set lastClosedDate to yesterday and clear today's liquidated mark doc
+  // so any NEW punch made later today or on future days immediately counts from 00h 00m 00s.
+  const nextLastClosed = c.periodEnd >= today ? shiftDateStr(today, -1) : c.periodEnd;
+
+  const marksToClear = new Set<string>(c.pulledMarkIds || []);
+  for (const mk of Object.values(state.marks)) {
+    if (mk.employeeId === c.emp.id && (!prevClosed || mk.date > prevClosed) && mk.date <= c.periodEnd) {
+      marksToClear.add(mk.id);
+    }
+  }
 
   try {
     await setDoc(doc(db, 'payrolls', payrollId), {
@@ -2087,16 +2298,40 @@ async function liquidateAndClosePeriod(): Promise<void> {
       createdAt: serverTimestamp(),
     });
 
+    // Clear liquidated attendance mark docs so Calendar, Today, and Mobile reset cleanly to 00h 00m 00s
+    // while the closed payroll remains permanently recorded in `payrolls`.
+    for (const markId of marksToClear) {
+      try {
+        await deleteDoc(doc(db, 'marks', markId));
+        delete state.marks[markId];
+      } catch (delErr) {
+        handleFirestoreError(delErr, OperationType.DELETE, `marks/${markId}`);
+      }
+    }
+
     await updateDoc(doc(db, 'employees', c.emp.id), {
-      lastClosedDate: c.periodEnd,
+      lastClosedDate: nextLastClosed,
       carryOverBalance: 0,
       hourlyRate: c.hourlyRate,
       overtimePct: c.overtimePct,
       updatedAt: serverTimestamp(),
     });
 
-    showToast(`✓ Período cerrado hasta ${c.periodEnd}. Saldo Anterior = 0 Gs.`, 'ok');
-    window.setTimeout(() => void pullHoursSinceLastClose(true), 300);
+    const empIdx = state.employees.findIndex((e) => e.id === c.emp?.id);
+    if (empIdx >= 0) {
+      state.employees[empIdx] = {
+        ...state.employees[empIdx],
+        lastClosedDate: nextLastClosed,
+        carryOverBalance: 0,
+        hourlyRate: c.hourlyRate,
+        overtimePct: c.overtimePct,
+      };
+    }
+
+    saveLocalCache();
+    resetSalaryViewToZero(true);
+    syncGlobalMarksDependents();
+    showToast(`✓ Período liquidado y Calendario en 00h 00m 00s. Nuevas marcaciones sumarán desde cero.`, 'ok');
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `payrolls/${payrollId}`);
     showToast('Error al liquidar y cerrar período en Firestore', 'err');
@@ -2528,10 +2763,8 @@ function buildLegalReceiptDoc(): ReceiptDocument {
 }
 
 async function saveLegalLiquidation(): Promise<void> {
-  if (!currentUser || !isCloudAdmin) {
-    showToast('Solo el Administrador conectado con Google puede guardar liquidaciones', 'err');
-    return;
-  }
+  if (!(await ensureCloudAdminSession('guardar liquidaciones legales'))) return;
+  if (!currentUser) return;
   const c = getCurrentLegalCalc();
   if (!c.emp) {
     showToast('Selecciona un funcionario', 'err');
@@ -2830,10 +3063,8 @@ function downloadExtractoPdf(): void {
 
 // === RRHH SUB 4: GASTOS MANUALES INMUTABLES ===
 async function saveImmutableExpense(): Promise<void> {
-  if (!currentUser || !isCloudAdmin) {
-    showToast('Solo el Administrador conectado con Google puede cargar gastos', 'err');
-    return;
-  }
+  if (!(await ensureCloudAdminSession('cargar gastos manuales'))) return;
+  if (!currentUser) return;
   const date = ($<HTMLInputElement>('expDate')?.value || todayStr()).trim();
   const sector = ($<HTMLSelectElement>('expSector')?.value || '').trim().slice(0, SCHEMA_LIMITS.SECTOR_MAX);
   const concept = ($<HTMLInputElement>('expConcept')?.value || '').trim().slice(0, SCHEMA_LIMITS.CONCEPT_MAX);
@@ -3023,6 +3254,7 @@ function refreshPulledSalaryHoursSilently(): void {
 
   const lastClosed = emp.lastClosedDate || '';
   const today = todayStr();
+  const yesterday = shiftDateStr(today, -1);
   const openMarks = Object.values(state.marks)
     .filter((m) => m.employeeId === emp.id && (!lastClosed || m.date > lastClosed) && m.date <= today)
     .sort((a, b) => a.date.localeCompare(b.date));
@@ -3030,9 +3262,23 @@ function refreshPulledSalaryHoursSilently(): void {
   let normalSec = 0;
   let extraSec = 0;
   let daysCount = 0;
+  const pulledDates: string[] = [];
+  const pulledMarkIds: string[] = [];
 
   for (const mk of openMarks) {
-    const { workedSec, normSec, extSec } = computeDayHours(mk, mk.date, state.rules, mk.date === today);
+    const hasAnyPunch = Boolean(
+      mk.e1 || mk.s2 || mk.e3 || mk.s4 || (mk.extraPunches && mk.extraPunches.length > 0)
+    );
+    const { workedSec, normSec, extSec } = computeDayHours(
+      mk,
+      mk.date,
+      state.rules,
+      mk.date === today || mk.date === yesterday
+    );
+    if (workedSec > 0 || hasAnyPunch) {
+      pulledDates.push(mk.date);
+      pulledMarkIds.push(mk.id);
+    }
     if (workedSec > 0) {
       daysCount++;
       normalSec += normSec;
@@ -3056,6 +3302,8 @@ function refreshPulledSalaryHoursSilently(): void {
       normalSec,
       extraSec,
       previousBalance: Number(emp.carryOverBalance || 0),
+      pulledDates,
+      pulledMarkIds,
     };
     const rangeInfo = $('payRangeInfo');
     const periodBadge = $('payPeriodBadge');
@@ -3394,8 +3642,19 @@ function renderCal(): void {
   const lastClosed = emp.lastClosedDate || '';
   const today = todayStr();
   const yesterday = shiftDateStr(today, -1);
+  const extractedSet = new Set(
+    pulledSalary.employeeId === emp.id ? pulledSalary.pulledDates || [] : []
+  );
 
-  const hasAnyExtra = dates.some((d) => (state.marks[makeMarkDocId(emp.id, d)]?.extraPunches?.length || 0) > 0);
+  const isDateZeroed = (d: string): boolean => {
+    const closed = Boolean(lastClosed && d <= lastClosed);
+    const extracted = !closed && extractedSet.has(d);
+    return closed || extracted;
+  };
+
+  const hasAnyExtra = dates.some(
+    (d) => !isDateZeroed(d) && (state.marks[makeMarkDocId(emp.id, d)]?.extraPunches?.length || 0) > 0
+  );
 
   if (headRow) {
     const extraTh = hasAnyExtra ? `<th style="color:#b45309">Marcas Adic. (5ª+)</th>` : '';
@@ -3406,6 +3665,7 @@ function renderCal(): void {
   let totExt = 0;
   let daysWorked = 0;
   let closedDays = 0;
+  let extractedDays = 0;
   let openDays = 0;
 
   const renderSlotInlineContent = (
@@ -3445,25 +3705,34 @@ function renderCal(): void {
   ): string => `<td>${renderSlotInlineContent(dateStr, slot, currentVal, punchTsMs)}</td>`;
 
   const rows = dates.map((d) => {
-    const mk = state.marks[makeMarkDocId(emp.id, d)];
+    const isClosed = Boolean(lastClosed && d <= lastClosed);
+    const isExtracted = !isClosed && extractedSet.has(d);
+    const isZeroed = isClosed || isExtracted;
+
+    const rawMk = state.marks[makeMarkDocId(emp.id, d)];
+    const mk = isZeroed ? undefined : rawMk;
     const { workedSec, normSec, extSec, crossedMidnight } = computeDayHours(
       mk,
       d,
       state.rules,
       d === today || d === yesterday
     );
-    const isClosed = Boolean(lastClosed && d <= lastClosed);
+
     if (isClosed) closedDays++;
+    else if (isExtracted) extractedDays++;
     else openDays++;
-    if (workedSec > 0) daysWorked++;
+
+    if (!isZeroed && workedSec > 0) daysWorked++;
     totNorm += normSec;
     totExt += extSec;
 
     const statusHtml = isClosed
       ? `<span class="pill-blue">✅ Liq.</span>`
-      : `<span class="pill-ok">🟢 Activa</span>`;
-    const rowBg = workedSec > 0 ? '' : ' style="color:#94a3b8"';
-    const nightTag = crossedMidnight ? ' <span title="Turno nocturno cruzó medianoche">🌙</span>' : '';
+      : isExtracted
+        ? `<span class="pill-warn">💰 En Pago</span>`
+        : `<span class="pill-ok">🟢 Activa</span>`;
+    const rowBg = !isZeroed && workedSec > 0 ? '' : ' style="color:#94a3b8"';
+    const nightTag = !isZeroed && crossedMidnight ? ' <span title="Turno nocturno cruzó medianoche">🌙</span>' : '';
     const ts = mk?.punchTs || {};
     const extras = Array.isArray(mk?.extraPunches) ? mk.extraPunches : [];
 
@@ -3503,7 +3772,10 @@ function renderCal(): void {
   if (titleEl) titleEl.textContent = `${emp.name} — ${month} • ${periodLabel}`;
 
   if (badgeEl) {
-    if (closedDays === dates.length) {
+    if (extractedDays > 0) {
+      badgeEl.className = 'pill-warn';
+      badgeEl.textContent = `💰 HORAS EXTRAÍDAS A PAGO DE SALARIO (${extractedDays} día${extractedDays === 1 ? '' : 's'} en 0h)`;
+    } else if (closedDays === dates.length) {
       badgeEl.className = 'pill-blue';
       badgeEl.textContent = `✅ CERRADA / LIQUIDADA (hasta ${lastClosed})`;
     } else if (closedDays > 0 && openDays > 0) {
@@ -4726,6 +4998,8 @@ function renderMobHours(): void {
   const items: string[] = [];
 
   for (const d of dates) {
+    const isClosedDay = Boolean(emp.lastClosedDate && d <= emp.lastClosedDate);
+    if (isClosedDay) continue;
     const mk = state.marks[makeMarkDocId(emp.id, d)];
     const hasAny = Boolean(
       mk && (mk.e1 || mk.s2 || mk.e3 || mk.s4 || (mk.extraPunches && mk.extraPunches.length))
@@ -4739,7 +5013,7 @@ function renderMobHours(): void {
     sumNorm += normSec;
     sumExt += extSec;
     if (hasAny && mk) {
-      const closedTag = emp.lastClosedDate && d <= emp.lastClosedDate ? ' • ✅ Liquidado' : '';
+      const closedTag = '';
       const nightTag = crossedMidnight ? ' • 🌙 Nocturno' : '';
       const ts = mk.punchTs || {};
       const extras = Array.isArray(mk.extraPunches) ? mk.extraPunches : [];
@@ -5122,6 +5396,7 @@ function renderAll(): void {
   renderExpenses();
   renderCal();
   renderRanking();
+  renderAuthorizedAdmins();
   renderMobShell();
 }
 
@@ -5206,6 +5481,8 @@ Object.assign(window, {
   clearLogo,
   openMobileLogoPicker,
   saveRules,
+  addAuthorizedAdmin,
+  removeAuthorizedAdmin,
   enableGpsOnce,
   wipeAllData,
   unlockAdminPin,
@@ -5298,8 +5575,11 @@ async function bootstrap(): Promise<void> {
   onAuthStateChanged(auth, (user) => {
     authResolved = true;
     currentUser = user;
-    updateConnectionBadges();
     if (user && user.emailVerified) {
+      if (isBootstrappedEmail(user.email)) {
+        isCloudAdmin = true;
+      }
+      updateConnectionBadges();
       void attachFirestoreListeners(user).then(() => {
         if (getActiveMobEmployee()) startGpsLoop();
       });

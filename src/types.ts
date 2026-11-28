@@ -39,6 +39,13 @@ export interface CompanySettingsDoc {
   updatedAt?: Timestamp;
 }
 
+export interface AdminEmailDoc {
+  email: string;
+  label: string;
+  addedBy: string;
+  createdAt?: Timestamp | string;
+}
+
 export interface EmployeeDoc {
   id: string;
   name: string;
@@ -166,6 +173,7 @@ export interface AppState {
   gpsLive: Record<string, GpsLiveDoc>;
   payrolls: PayrollLiquidationDoc[];
   expenses: ManualExpenseDoc[];
+  adminEmails: AdminEmailDoc[];
 }
 
 export type LayoutMode = 'admin' | 'both' | 'mobile';

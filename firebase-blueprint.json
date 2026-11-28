@@ -47,6 +47,33 @@
       },
       "required": ["email", "createdAt"]
     },
+    "AdminEmail": {
+      "title": "AdminEmail",
+      "description": "Correos de Google autorizados con permisos completos de Administrador en Firestore.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 120,
+          "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "addedBy": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "label", "addedBy", "createdAt"]
+    },
     "Employee": {
       "title": "Employee",
       "description": "Ficha completa de funcionario con tarifa horaria, % extra, fecha de ingreso y recuperación de PIN.",
@@ -279,7 +306,11 @@
     },
     "/admins/{adminUid}": {
       "schema": { "$ref": "#/entities/AdminUser" },
-      "description": "Administradores adicionales verificados."
+      "description": "Administradores adicionales verificados por UID."
+    },
+    "/adminEmails/{adminEmail}": {
+      "schema": { "$ref": "#/entities/AdminEmail" },
+      "description": "Correos Google autorizados como Administradores con acceso completo."
     },
     "/employees/{employeeId}": {
       "schema": { "$ref": "#/entities/Employee" },

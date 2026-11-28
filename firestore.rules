@@ -28,13 +28,21 @@ service cloud.firestore {
       return resource.data;
     }
 
+    function isValidEmailKey(em) {
+      return em is string && em.size() >= 5 && em.size() <= 120 &&
+        em.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
     function isBootstrappedAdmin() {
-      return isVerifiedUser() && request.auth.token.email == 'jociaperalta1@gmail.com';
+      return isVerifiedUser() && request.auth.token.email.lower() == 'jociaperalta1@gmail.com';
     }
 
     function isAdmin() {
       return isBootstrappedAdmin() ||
-        (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+        (isVerifiedUser() && (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+          exists(/databases/$(database)/documents/adminEmails/$(request.auth.token.email.lower()))
+        ));
     }
 
     function isValidDateStr(d) {
@@ -80,6 +88,17 @@ service cloud.firestore {
       return data.keys().hasAll(['email', 'createdAt']) &&
         data.keys().hasOnly(['email', 'createdAt']) &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+        data.createdAt is timestamp &&
+        (!isCreate || data.createdAt == request.time);
+    }
+
+    function isValidAdminEmail(data, adminEmail, isCreate) {
+      return data.keys().hasAll(['email', 'label', 'addedBy', 'createdAt']) &&
+        data.keys().hasOnly(['email', 'label', 'addedBy', 'createdAt']) &&
+        isValidEmailKey(data.email) &&
+        data.email == adminEmail &&
+        data.label is string && data.label.size() <= 80 &&
+        data.addedBy is string && data.addedBy.size() >= 3 && data.addedBy.size() <= 120 &&
         data.createdAt is timestamp &&
         (!isCreate || data.createdAt == request.time);
     }
@@ -230,6 +249,22 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly(['email']) &&
         isAdmin();
       allow delete: if isVerifiedUser() && isValidId(adminUid) && isAdmin();
+    }
+
+    // 2b. Authorized Admin Emails (docId: lowercase email, managed only by existing Admins)
+    match /adminEmails/{adminEmail} {
+      allow get: if isVerifiedUser() && isValidEmailKey(adminEmail) &&
+        (request.auth.token.email.lower() == adminEmail || isAdmin());
+      allow list: if isVerifiedUser() && isAdmin();
+      allow create: if isVerifiedUser() && isValidEmailKey(adminEmail) &&
+        isValidAdminEmail(incoming(), adminEmail, true) && isAdmin();
+      allow update: if isVerifiedUser() && isValidEmailKey(adminEmail) &&
+        isValidAdminEmail(incoming(), adminEmail, false) &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['label', 'addedBy']) &&
+        isAdmin();
+      allow delete: if isVerifiedUser() && isValidEmailKey(adminEmail) && isAdmin();
     }
 
     // 3. Employees (contains PII: CI, PIN, email)
