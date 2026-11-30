@@ -96,18 +96,41 @@ table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:7px 8px;b
 #gpsMap{width:100%;height:calc(100vh - 130px);min-height:420px;border-radius:0 0 12px 12px;border:1px solid var(--bdr);z-index:1}
 .leaflet-tooltip.cp-gps-tip{background:#0f172a;color:#fff;border:1px solid #38bdf8;border-radius:8px;padding:3px 7px;font-size:11px;font-weight:700;box-shadow:0 3px 10px rgba(0,0,0,.35);white-space:nowrap}
 .leaflet-tooltip-top.cp-gps-tip::before{border-top-color:#0f172a}
-.mob-col{background:#e2e8f0;padding:12px;display:flex;justify-content:center}.phone{width:100%;max-width:360px;background:#0f172a;border-radius:28px;padding:10px}
-.screen{position:relative;background:#f8fafc;border-radius:20px;overflow:hidden;min-height:640px;display:flex;flex-direction:column}
-.lock-ico{width:32px;height:32px;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:rgba(30,41,59,.9);color:#fff;font-size:14px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
-.mob-head{background:#0f172a;color:#fff;padding:8px 11px}.mob-head-row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.mob-col{background:#e2e8f0;padding:12px;display:flex;justify-content:center}
+.phone{width:100%;max-width:368px;background:linear-gradient(160deg,#1e293b 0%,#090e18 45%,#0f172a 100%);border-radius:34px;padding:10px;box-shadow:0 22px 50px rgba(15,23,42,.28)}
+.screen{position:relative;background:#f4f7fb;border-radius:26px;overflow:hidden;min-height:660px;display:flex;flex-direction:column}
+.lock-ico{width:34px;height:34px;border-radius:50%;border:1px solid rgba(148,163,184,.28);background:rgba(15,23,42,.82);color:#fbbf24;font-size:15px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;box-shadow:0 2px 8px rgba(0,0,0,.35);transition:transform .14s,background .14s}
+.lock-ico:active{transform:scale(.93)}
+.mob-gps-ribbon{background:linear-gradient(90deg,#05252b 0%,#0b4a52 42%,#0e6c70 55%,#05252b 100%);border-bottom:1.5px solid rgba(45,212,191,.55);padding:4px 12px;display:flex;align-items:center;gap:5px;font-size:10px;font-weight:800;letter-spacing:.06em;color:#5eead4;text-transform:uppercase;box-shadow:0 2px 10px rgba(45,212,191,.18)}
+.mob-head{background:linear-gradient(180deg,#071324 0%,#0b1a2e 100%);color:#fff;padding:0;box-shadow:0 4px 14px rgba(2,6,23,.25)}
+.mob-head-inner{padding:9px 12px 10px}
+.mob-head-row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.mob-head .logo-img{height:38px;width:38px;max-width:38px;border-radius:10px;padding:3px;border:1.5px solid rgba(56,189,248,.45);box-shadow:0 2px 10px rgba(14,165,233,.25)}
+.mob-head-clock-row{display:flex;justify-content:space-between;align-items:center;margin-top:8px;padding-top:7px;border-top:1px solid rgba(148,163,184,.14);gap:8px}
+.mob-logout-btn{background:linear-gradient(135deg,#ef4444 0%,#dc2626 100%);color:#fff;border:none;border-radius:10px;padding:5px 11px;font-size:11px;font-weight:800;cursor:pointer;box-shadow:0 3px 10px rgba(220,38,38,.32);transition:transform .12s}
+.mob-logout-btn:active{transform:scale(.95)}
 .live-tag{font-size:10.5px;font-weight:700;margin-top:1px}.live-tag.on{color:#4ade80}.live-tag.off{color:#f87171}
-.mob-body{padding:7px 9px;display:flex;flex-direction:column;gap:6px;flex:1}
-.mob-auth{padding:12px;display:flex;flex-direction:column;gap:10px;flex:1;background:linear-gradient(180deg,#0f172a 0%,#1e293b 28%,#f8fafc 28.2%)}
-.tabs-2{display:grid;grid-template-columns:1fr 1fr;gap:5px;background:#e2e8f0;padding:3px;border-radius:8px}
-.tab-btn{border:none;background:transparent;padding:6px;border-radius:6px;font-size:11.5px;font-weight:700;cursor:pointer}.tab-btn.active{background:var(--acc);color:#fff}
-.fp-zone{margin-top:6px;margin-bottom:4px;background:#fff;border:1px solid var(--bdr);border-radius:12px;padding:8px 10px;text-align:center}
-.fp-btn{width:64px;height:64px;border-radius:50%;border:3px solid var(--acc);background:#0f172a;color:#38bdf8;margin:5px auto;display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation;transition:transform .12s,border-color .12s,color .12s}
-.fp-btn.scan{border-color:var(--ok);color:#4ade80;transform:scale(.93)}
+.mob-body{padding:10px 11px 12px;display:flex;flex-direction:column;gap:9px;flex:1;background:#f4f7fb}
+.mob-auth{padding:12px;display:flex;flex-direction:column;gap:10px;flex:1;background:linear-gradient(180deg,#071324 0%,#0f1f36 28%,#f4f7fb 28.2%)}
+.tabs-2{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:#e2e8f0;padding:4px;border-radius:13px;box-shadow:inset 0 1px 2px rgba(15,23,42,.07)}
+.tab-btn{border:none;background:transparent;color:#334155;padding:8px 6px;border-radius:10px;font-size:12px;font-weight:800;cursor:pointer;transition:all .16s ease}
+.tab-btn.active{background:linear-gradient(135deg,#2563eb 0%,#1d4ed8 100%);color:#fff;box-shadow:0 3px 10px rgba(37,99,235,.32)}
+.mob-date-bar{display:flex;align-items:center;justify-content:center;gap:8px;padding:2px 4px}
+.mob-date-nav{border:none;background:transparent;color:#334155;width:32px;height:32px;border-radius:999px;font-size:18px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:background .14s}
+.mob-date-nav:hover,.mob-date-nav:active{background:#e2e8f0}
+.mob-date-input{width:auto;min-width:142px;border:none;background:transparent;text-align:center;font-size:15px;font-weight:800;color:#0f172a;padding:4px 6px;cursor:pointer;font-variant-numeric:tabular-nums}
+.mob-rings-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.mob-ring-card{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:10px 8px 9px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px;box-shadow:0 4px 14px rgba(15,23,42,.045)}
+.mob-ring-svg{width:54px;height:54px;display:block;overflow:visible}
+.mob-ring-bg{fill:none;stroke-width:6.5}
+.mob-ring-fg{fill:none;stroke-width:6.5;stroke-linecap:round;transform:rotate(-90deg);transform-origin:30px 30px;transition:stroke-dashoffset .35s cubic-bezier(.16,1,.3,1)}
+.mob-ring-val{font-weight:900;font-size:15.5px;color:#0f172a;letter-spacing:-.01em;font-variant-numeric:tabular-nums;line-height:1.15;margin-top:2px}
+.mob-ring-lbl{font-size:10.5px;color:#64748b;font-weight:600}
+.fp-zone{margin-top:2px;margin-bottom:2px;background:#fff;border:1px solid #e2e8f0;border-radius:18px;padding:11px 12px 10px;text-align:center;box-shadow:0 6px 18px rgba(15,23,42,.055)}
+.fp-hero-row{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;margin:8px 0 6px}
+.fp-emp-side{font-size:12px;font-weight:900;letter-spacing:.04em;text-transform:uppercase;color:#1e293b;line-height:1.25;text-align:center;word-break:break-word}
+.fp-btn{width:76px;height:76px;border-radius:50%;border:3px solid #38bdf8;background:radial-gradient(circle at 35% 30%,#10315a 0%,#071528 68%,#030a16 100%);color:#38bdf8;margin:0 auto;display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation;box-shadow:0 0 0 4px rgba(56,189,248,.22),0 0 22px rgba(37,99,235,.48);transition:transform .14s,border-color .14s,color .14s,box-shadow .14s}
+.fp-btn.scan{border-color:#4ade80;color:#4ade80;box-shadow:0 0 0 5px rgba(74,222,128,.28),0 0 24px rgba(22,163,74,.55);transform:scale(.93)}
 .cp-toast-host{position:fixed;bottom:16px;right:16px;z-index:220;display:flex;flex-direction:column;gap:6px;max-width:320px;pointer-events:none}
 .cp-toast{padding:10px 14px;border-radius:10px;color:#fff;font-size:12px;font-weight:700;box-shadow:0 8px 24px rgba(15,23,42,.28);transition:opacity .25s}
 .cp-toast-ok{background:#16a34a}.cp-toast-err{background:#dc2626}.cp-toast-info{background:#1e293b}
@@ -178,29 +201,62 @@ body.mob-only .screen{border-radius:0!important;min-height:100dvh!important;over
 .cover-stage{position:relative;width:100%;height:calc(100vh - 76px);min-height:520px;border-radius:16px;overflow:hidden;border:1px solid #d5e3f8;background:radial-gradient(circle at 15% 18%,rgba(37,99,235,.13) 0%,transparent 46%),radial-gradient(circle at 86% 82%,rgba(30,64,175,.15) 0%,transparent 50%),linear-gradient(135deg,#ffffff 0%,#f5f9ff 42%,#e6f0ff 78%,#d8e8ff 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.95),0 10px 28px rgba(15,23,42,.06)}
 .cover-stage::before{content:"";position:absolute;inset:0;background-image:radial-gradient(rgba(30,64,175,.07) 1px,transparent 1px);background-size:28px 28px;pointer-events:none}
 .cover-marquee-title{position:absolute;top:50%;left:0;white-space:nowrap;font-family:'Segoe UI',system-ui,-apple-system,BlinkMacSystemFont,sans-serif;font-size:clamp(42px,6.2vw,84px);font-weight:900;letter-spacing:.14em;color:#0f2557;background:linear-gradient(135deg,#0b1d45 0%,#16367a 55%,#1e40af 100%);-webkit-background-clip:text;-webkit-text-fill-color:transparent;filter:drop-shadow(0 8px 22px rgba(15,37,87,.14));user-select:none;will-change:transform}
-.mob-marks-box{margin:0;padding:5px 8px;font-size:11px;display:grid;gap:1px;max-height:142px;overflow-y:auto}
-.mob-mark-row{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:2.5px 4px;border-bottom:1px solid #f1f5f9;max-width:295px;width:100%;margin:0 auto}
+.mob-marks-box{margin:0;padding:8px 12px;background:#eef2f7;border:1px solid #e2e8f0;border-radius:16px;font-size:12px;display:grid;gap:2px;max-height:156px;overflow-y:auto}
+.mob-mark-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 4px;border-bottom:1px solid rgba(148,163,184,.18);width:100%}
 .mob-mark-row:last-child{border-bottom:none}
-.mob-mark-row.extra{background:#fffbeb;border-radius:5px;border-bottom:1px solid #fde68a;margin-top:1px}
-.mob-mark-row .lbl,.mob-mark-lbl{color:#475569;font-weight:700;font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mob-mark-row .val,.mob-mark-val{font-size:11px;font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums;color:#0f172a}
+.mob-mark-row.extra{background:#fffbeb;border-radius:7px;border-bottom:1px solid #fde68a;padding:4px 6px;margin-top:2px}
+.mob-mark-row .lbl,.mob-mark-lbl{color:#334155;font-weight:600;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mob-mark-row .val,.mob-mark-val{font-size:12.5px;font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums;color:#0f172a}
 .mob-mark-row .val.empty{color:#94a3b8;font-weight:600}
-.fp-btn.locked{border-color:#94a3b8;background:#334155;color:#cbd5e1;opacity:.6;cursor:not-allowed}
-.mob-extra-btn{width:100%;justify-content:center;padding:7px 10px;font-size:11.5px;margin-top:5px;background:#d97706;color:#fff;border-radius:9px;box-shadow:0 3px 10px rgba(217,119,6,.24)}
+.fp-btn.locked{border-color:#94a3b8;background:#334155;color:#cbd5e1;box-shadow:none;opacity:.65;cursor:not-allowed}
+.mob-extra-btn{width:100%;justify-content:center;padding:8px 10px;font-size:11.5px;margin-top:6px;background:#d97706;color:#fff;border-radius:10px;box-shadow:0 3px 10px rgba(217,119,6,.24)}
 .mob-extra-btn:hover{background:#b45309}
-.mob-user-marquee{position:relative;width:100%;height:24px;margin:10px 0 4px;overflow:hidden;pointer-events:none;user-select:none;display:flex;align-items:center;-webkit-mask-image:linear-gradient(90deg,transparent 0%,#000 12%,#000 88%,transparent 100%);mask-image:linear-gradient(90deg,transparent 0%,#000 12%,#000 88%,transparent 100%)}
-.mob-user-marquee-text{position:absolute;left:0;white-space:nowrap;font-size:12px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;background:linear-gradient(90deg,#1e3a8a 0%,#2563eb 52%,#0f172a 100%);-webkit-background-clip:text;-webkit-text-fill-color:transparent;opacity:.75;will-change:transform,left;animation:mobUserGlide 11s linear infinite}
-@keyframes mobUserGlide{0%{left:0;transform:translateX(-100%)}100%{left:100%;transform:translateX(0)}}
-.mob-night-banner{background:#fef3c7;color:#92400e;border:1px solid #f59e0b;border-radius:8px;padding:5px 7px;font-size:10.5px;font-weight:700;text-align:center;line-height:1.3}
-.mh-card{background:#fff;border:1px solid var(--bdr);border-radius:10px;padding:7px 8px;font-size:11px;display:grid;gap:4px}
-.mh-card .mob-mark-row{max-width:100%;padding:2px 3px}
-.mh-amber-box{background:#fffbeb;border:1px solid #f59e0b;border-radius:8px;padding:5px 7px;display:grid;gap:2px}
-.mh-total-bar{background:#0f172a;color:#fff;border-radius:7px;padding:5px 8px;display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:800}
-.mh-list{display:grid;gap:6px;align-content:start}
-@media(min-width:901px){body:not(.mob-only) .mh-list{max-height:420px;overflow-y:auto;padding-right:2px}}
-.side-brand{display:flex;align-items:center;gap:8px;padding:8px 8px 10px;margin-bottom:6px;border:none;border-bottom:1px solid rgba(148,163,184,.18);background:transparent;color:#fff;cursor:pointer;text-align:left;width:100%;border-radius:8px;transition:background .14s}
-.side-brand:hover{background:rgba(255,255,255,.07)}
-@media(max-width:780px){.side-brand{width:auto;border-bottom:none;margin-bottom:0;padding:4px 8px}}
+.mob-night-banner{background:linear-gradient(135deg,#fef9c3 0%,#fde68a 100%);color:#78350f;border:1px solid #f59e0b;border-radius:14px;padding:8px 10px;font-size:11px;font-weight:700;text-align:left;line-height:1.35;box-shadow:0 2px 8px rgba(245,158,11,.14)}
+.mh-visual-card{background:#fff;border:1px solid #e2e8f0;border-radius:18px;padding:12px;display:grid;gap:11px;box-shadow:0 4px 16px rgba(15,23,42,.05)}
+.mh-card-head{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.mh-card-title{font-size:15px;font-weight:800;color:#0f172a;letter-spacing:-.01em}
+.mh-week-strip{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;padding:4px 0 8px;border-bottom:1px solid #f1f5f9;text-align:center}
+.mh-day-col{display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 2px;border-radius:10px}
+.mh-day-col.is-today{background:#eff6ff}
+.mh-day-dow{font-size:10px;font-weight:700;color:#64748b}
+.mh-day-num{font-size:13px;font-weight:800;color:#0f172a;font-variant-numeric:tabular-nums}
+.mh-day-yr{font-size:9px;color:#94a3b8;font-weight:700}
+.mh-day-dot{width:5px;height:5px;border-radius:50%;margin-top:2px;background:#cbd5e1}
+.mh-day-dot.work{background:#16a34a}
+.mh-day-dot.extra{background:#2563eb}
+.mh-metric-block{display:grid;gap:6px}
+.mh-metric-head{display:flex;align-items:center;gap:10px}
+.mh-metric-ico{width:32px;height:32px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+.mh-metric-ico.blue{background:#2563eb;color:#fff}
+.mh-metric-ico.teal{background:#ccfbf1;color:#0d9488}
+.mh-metric-ico.green{background:#dcfce7;color:#16a34a}
+.mh-metric-lbl{font-size:11.5px;font-weight:700;color:#475569;line-height:1.15}
+.mh-metric-val{font-size:20px;font-weight:900;color:#0f172a;font-variant-numeric:tabular-nums;line-height:1.15}
+.mh-metric-val.sub{font-size:18px}
+.mh-bars-wrap{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));align-items:end;gap:6px;height:54px;padding:2px 2px 0 42px}
+.mh-bar{width:100%;border-radius:6px 6px 4px 4px;background:linear-gradient(180deg,#3b82f6 0%,#1d4ed8 100%);min-height:8px;transition:height .25s ease}
+.mh-bar.empty{background:#e2e8f0;min-height:8px}
+.mh-segs-wrap{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;padding-left:42px}
+.mh-seg{height:22px;border-radius:6px;transition:background .2s ease}
+.mh-seg.teal-on{background:linear-gradient(180deg,#2dd4bf 0%,#0d9488 100%)}
+.mh-seg.teal-mid{background:#5eead4}
+.mh-seg.teal-off{background:#ccfbf1}
+.mh-seg.green-on{background:linear-gradient(180deg,#4ade80 0%,#16a34a 100%)}
+.mh-seg.green-mid{background:#86efac}
+.mh-seg.green-off{background:#dcfce7}
+.mh-week-switch{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:#eef2f7;padding:3px;border-radius:11px}
+.mh-wsw-btn{border:none;background:transparent;color:#334155;padding:7px 6px;border-radius:9px;font-size:11.5px;font-weight:800;cursor:pointer;transition:all .15s}
+.mh-wsw-btn.active{background:linear-gradient(135deg,#2563eb 0%,#1d4ed8 100%);color:#fff;box-shadow:0 2px 8px rgba(37,99,235,.28)}
+.mh-filter-bar{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:7px 9px}
+.mh-card{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:9px 10px;font-size:11.5px;display:grid;gap:4px;box-shadow:0 2px 8px rgba(15,23,42,.035)}
+.mh-card .mob-mark-row{max-width:100%;padding:2.5px 3px}
+.mh-amber-box{background:#fffbeb;border:1px solid #f59e0b;border-radius:10px;padding:6px 8px;display:grid;gap:2px}
+.mh-total-bar{background:#0f172a;color:#fff;border-radius:9px;padding:6px 9px;display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:800}
+.mh-list{display:grid;gap:7px;align-content:start}
+@media(min-width:901px){body:not(.mob-only) .mh-list{max-height:360px;overflow-y:auto;padding-right:2px}}
+.side-section-btn{display:flex;align-items:center;justify-content:space-between;padding:7px 10px 9px;margin-bottom:4px;border:none;border-bottom:1px solid rgba(148,163,184,.18);background:transparent;color:#94a3b8;cursor:pointer;text-align:left;width:100%;border-radius:6px;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;transition:color .14s,background .14s}
+.side-section-btn:hover{background:rgba(255,255,255,.06);color:#fff}
+@media(max-width:780px){.side-section-btn{width:auto;border-bottom:none;margin-bottom:0;padding:4px 8px}}
 .cal-print-head{display:none;align-items:center;justify-content:space-between;gap:12px;padding-bottom:10px;margin-bottom:12px;border-bottom:2px solid #0f172a}
 .sv-btn{background:#facc15;color:#0f172a;border:1.5px solid #ca8a04;box-shadow:0 2px 8px rgba(250,204,21,.28)}
 .sv-btn:hover{background:#eab308}
@@ -277,12 +333,9 @@ body.mob-only .screen{border-radius:0!important;min-height:100dvh!important;over
 
   <section id="adminPanel" class="admin-wrap hidden">
     <aside class="side">
-      <button type="button" class="side-brand" onclick="openAdminCover()" title="Volver a la portada">
-        <img id="sideLogo" src="/icon-192.png" class="logo-img" style="height:28px;max-width:68px" alt="Logo"/>
-        <div style="min-width:0">
-          <div style="font-size:12.5px;font-weight:900;line-height:1.15;letter-spacing:.03em">CARL PETERS</div>
-          <div style="font-size:10px;color:#94a3b8;font-weight:600">Panel Admin</div>
-        </div>
+      <button type="button" class="side-section-btn" onclick="openAdminCover()" title="Volver a la portada">
+        <span>Panel Admin</span>
+        <span aria-hidden="true">⌂</span>
       </button>
       <button class="nav" data-tab="hoy" onclick="openTab('hoy')">🕒 Asistencia Hoy</button>
       <button class="nav" data-tab="rrhh" onclick="openTab('rrhh')">💼 Recursos Humanos</button>
@@ -334,21 +387,25 @@ body.mob-only .screen{border-radius:0!important;min-height:100dvh!important;over
                 <select id="payEmp" onchange="onPayEmpChange()"></select>
               </div>
               <div>
-                <label>Monto Hora Normal (Gs.)</label>
+                <label>Valor Hora Normal (Gs.)</label>
                 <input id="payRate" type="number" min="0" step="500" value="0" oninput="recalcSalaryLive()"/>
+              </div>
+              <div>
+                <label style="color:#b45309;font-weight:800">Anticipo Manual (Gs.)</label>
+                <input id="payAdvanceInput" type="number" min="0" step="1000" value="0" placeholder="0" style="border-color:#f59e0b;background:#fffbeb;font-weight:800;color:#b45309" oninput="recalcSalaryLive()"/>
               </div>
               <div>
                 <label>% Hora Extra (después de 8h)</label>
                 <input id="payOtPct" type="number" min="0" max="500" step="5" value="50" oninput="recalcSalaryLive()"/>
               </div>
-              <div>
-                <button type="button" class="btn btn-pri" style="width:100%;justify-content:center;padding:8px 10px" onclick="pullHoursSinceLastClose()">⏱️ Estirar Horas desde Último Cierre</button>
-              </div>
             </div>
 
-            <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-top:10px;font-size:12px;color:#475569">
-              <div id="payRangeInfo">Selecciona un funcionario y presiona "Estirar Horas desde Último Cierre" para cargar desde Firestore.</div>
-              <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer">
+            <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-top:10px;padding:8px 10px;background:#f8fafc;border:1px solid var(--bdr);border-radius:8px;font-size:12px;color:#475569">
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                <button type="button" class="btn btn-pri" style="padding:8px 12px" onclick="pullHoursSinceLastClose()">⏱️ Estirar Horas desde Último Cierre</button>
+                <div id="payRangeInfo">Selecciona un funcionario y presiona "Estirar Horas desde Último Cierre" para cargar desde Firestore.</div>
+              </div>
+              <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;white-space:nowrap">
                 <input id="payApplyIps" type="checkbox" onchange="onPayApplyIpsToggle()"/>
                 <span>Aplicar descuento IPS</span>
               </label>
@@ -374,47 +431,154 @@ body.mob-only .screen{border-radius:0!important;min-height:100dvh!important;over
               </div>
             </div>
 
-            <!-- FILA SALDO ANTERIOR + IPS -->
-            <div class="grid-2" style="margin-top:8px">
-              <div class="calc-col" style="padding:9px 12px;display:flex;justify-content:space-between;align-items:center">
-                <span style="font-weight:700">Saldo Anterior:</span>
+            <!-- FILA SALDO ANTERIOR + ANTICIPO MANUAL + IPS -->
+            <div class="grid-3" style="margin-top:8px">
+              <div class="calc-col" style="padding:9px 12px;display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
+                <div>
+                  <span style="font-weight:700">Saldo Anterior:</span>
+                  <span id="payPrevBalBadge" class="pill-gray" style="margin-left:4px">0 Gs.</span>
+                </div>
                 <strong id="payPrevBal" style="font-size:14px">0 Gs.</strong>
               </div>
-              <div class="calc-col pay-ips-edit" style="padding:9px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-                <div style="display:flex;align-items:center;gap:6px">
-                  <span style="font-weight:800;color:#dc2626">Descuento IPS (Gs.):</span>
+              <div class="calc-col" style="padding:9px 12px;background:#fffbeb;border-color:#fde68a;display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
+                <div>
+                  <span style="font-weight:800;color:#b45309">Anticipo Manual:</span>
+                  <span id="payAdvBadge" class="pill-gray" style="margin-left:4px">Sin anticipo</span>
+                </div>
+                <strong id="payAdvVal" style="color:#b45309;font-size:14px">0 Gs.</strong>
+              </div>
+              <div class="calc-col pay-ips-edit" style="padding:9px 12px;display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
+                <div style="display:flex;align-items:center;gap:5px">
+                  <span style="font-weight:800;color:#dc2626">IPS (Gs.):</span>
                   <span id="payIpsBadge" class="pill-gray">SIN IPS</span>
                 </div>
-                <div style="display:flex;align-items:center;gap:8px">
+                <div style="display:flex;align-items:center;gap:6px">
                   <input id="payIpsInput" type="number" min="0" step="1000" value="0" class="pay-ips-input" oninput="onPayIpsManualInput()" aria-label="Monto Descuento IPS en guaraníes"/>
                   <strong id="payIpsVal" style="color:#dc2626;font-size:13px;white-space:nowrap">0 Gs.</strong>
                 </div>
               </div>
             </div>
 
-            <!-- SUMA ACTIVA EN TIEMPO REAL -->
+            <!-- REGISTRO DE PAGAR EN FECHA (MONTO AUTOMÁTICO O MANUAL + SALDO A FAVOR / EN CONTRA) -->
+            <div class="calc-col" style="margin-top:10px;background:#f0fdf4;border:1.5px solid #86efac;padding:12px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+                <strong style="font-size:12px;color:#166534;text-transform:uppercase">💵 Pagar en Fecha y Control de Saldo</strong>
+                <span id="payRemBalBadge" class="pill-ok">✅ Saldado (0 Gs.)</span>
+              </div>
+              <div class="grid-3" style="align-items:end;gap:10px">
+                <div>
+                  <label>Pagado en Fecha</label>
+                  <input id="payDateInput" type="date" onchange="recalcSalaryLive()"/>
+                </div>
+                <div>
+                  <label style="display:flex;justify-content:space-between;align-items:center">
+                    <span>Monto Pagado en Fecha (Gs.)</span>
+                    <button type="button" class="btn btn-out btn-sm" style="padding:2px 6px;font-size:10px" onclick="resetPaidAmountToAuto()">↺ Total exacto</button>
+                  </label>
+                  <input id="payPaidInput" type="number" min="0" step="1000" value="0" style="font-weight:800;font-size:14px;color:#166534" oninput="onPayPaidManualInput()"/>
+                </div>
+                <div style="background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:8px 10px">
+                  <div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase" id="payRemBalLabel">Saldo Resultante</div>
+                  <div id="payRemBalVal" style="font-size:16px;font-weight:900;color:#0f172a">0 Gs.</div>
+                </div>
+              </div>
+              <div id="payRemBalHint" style="font-size:11px;color:#475569;margin-top:6px">Se precarga automáticamente el total neto. Si el funcionario lleva solo una parte o lleva de más, ingresa el monto entregado y el saldo quedará guardado para el próximo pago.</div>
+            </div>
+
+            <!-- SUMA ACTIVA EN TIEMPO REAL + BOTÓN PAGAR EN FECHA -->
             <div class="calc-total-box">
               <div>
-                <div style="font-size:11px;color:#94a3b8;font-weight:700;text-transform:uppercase">Suma Activa en Tiempo Real (Total Neto a Pagar)</div>
+                <div style="font-size:11px;color:#94a3b8;font-weight:700;text-transform:uppercase">Total Neto a Cobrar (Normal + Extra + Saldo Ant. − Anticipo − IPS)</div>
                 <div id="payNetTotal" style="font-size:24px;font-weight:900;color:#4ade80">0 Gs.</div>
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
                 <button type="button" class="btn btn-out" style="padding:10px 14px;font-size:13px" onclick="clearSalaryForm()">🧹 Limpiar</button>
-                <button type="button" class="btn btn-ok" style="padding:11px 16px;font-size:13px" onclick="liquidateAndClosePeriod()">✅ Liquidar y Cerrar Período</button>
+                <button type="button" class="btn btn-pri" style="padding:10px 14px;font-size:13px" onclick="openSalarySheetPreview()">📄 Ver Hoja</button>
+                <button type="button" class="btn btn-ok" style="padding:11px 18px;font-size:13.5px;font-weight:800" onclick="liquidateAndClosePeriod()">💵 Pagar en Fecha</button>
               </div>
             </div>
 
             <div class="receipt-bar">
-              <button type="button" class="btn btn-dark" onclick="printSalaryReceipt()">🖨️ Imprimir Recibo</button>
-              <button type="button" class="btn btn-pri" onclick="downloadSalaryPdf()">📄 Convertir / Descargar PDF</button>
+              <button type="button" class="btn btn-dark" onclick="printSalaryReceipt()">🖨️ Imprimir Hoja de Pago</button>
+              <button type="button" class="btn btn-pri" onclick="downloadSalaryPdf()">📄 Descargar PDF</button>
               <a id="payWaSupport" class="btn btn-ok" href="#" target="_blank" rel="noopener noreferrer">💬 WhatsApp Soporte (+595 971 417036)</a>
               <a id="payWaAny" class="btn btn-out" href="#" target="_blank" rel="noopener noreferrer">📲 Compartir por WhatsApp</a>
             </div>
           </div>
 
           <div class="card">
-            <div class="card-top"><strong>Últimas Liquidaciones Cerradas</strong></div>
-            <table><thead><tr><th>Período</th><th>Empleado</th><th>Sector</th><th>Normales</th><th>Extras</th><th>IPS</th><th>Total Neto</th></tr></thead><tbody id="payHistBody"></tbody></table>
+            <div class="card-top">
+              <strong>📋 Historial y Extracto por Empleado (Pagos Anteriores entre Fechas)</strong>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <button type="button" class="btn btn-out btn-sm" onclick="clearPayrollHistoryFilters()">🧹 Limpiar Filtros</button>
+                <button type="button" class="btn btn-dark btn-sm" onclick="openPayrollHistoryExtractSheet()">🖨️ Ver / Imprimir Extracto</button>
+              </div>
+            </div>
+
+            <div class="grid-4" style="align-items:end;margin-bottom:10px">
+              <div>
+                <label>Buscar por Nombre o C.I.</label>
+                <input id="payHistSearch" type="text" placeholder="Ej: Pérez, Juan, C.I...." oninput="onPayHistSearchInput()"/>
+              </div>
+              <div>
+                <label>Extracto por Empleado</label>
+                <select id="payHistEmp" onchange="onPayHistEmpSelect()">
+                  <option value="">Todos los empleados</option>
+                </select>
+              </div>
+              <div>
+                <label>Desde Fecha</label>
+                <input id="payHistFrom" type="date" onchange="renderPayrollHistory()"/>
+              </div>
+              <div>
+                <label>Hasta Fecha</label>
+                <input id="payHistTo" type="date" onchange="renderPayrollHistory()"/>
+              </div>
+            </div>
+
+            <!-- RESUMEN DEL EXTRACTO FILTRADO -->
+            <div id="payHistSummaryBox" style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;margin-bottom:10px">
+              <div id="payHistExtractTitle" style="font-size:12px;font-weight:800;color:#0f172a;margin-bottom:8px">Extracto por Empleado — Todos los registros</div>
+              <div class="grid-4" style="gap:8px">
+                <div class="stat-card" style="padding:8px 10px">
+                  <div style="font-size:10px;color:#475569;font-weight:700;text-transform:uppercase">Pagos / Horas</div>
+                  <div id="payHistCount" style="font-size:16px;font-weight:900;color:#0f172a">0 pagos</div>
+                  <div id="payHistHours" style="font-size:10px;color:#64748b">Norm: 0.00 h • Ext: 0.00 h</div>
+                </div>
+                <div class="stat-card" style="padding:8px 10px">
+                  <div style="font-size:10px;color:#475569;font-weight:700;text-transform:uppercase">Total Ganado Neto</div>
+                  <div id="payHistTotNet" style="font-size:16px;font-weight:900;color:#2563eb">0 Gs.</div>
+                  <div id="payHistTotAdv" style="font-size:10px;color:#b45309">Anticipos: 0 Gs.</div>
+                </div>
+                <div class="stat-card" style="padding:8px 10px;background:#f0fdf4;border-color:#86efac">
+                  <div style="font-size:10px;color:#166534;font-weight:800;text-transform:uppercase">Total Cobrado / Pagado</div>
+                  <div id="payHistTotPaid" style="font-size:17px;font-weight:900;color:#15803d">0 Gs.</div>
+                  <div style="font-size:10px;color:#166534">Monto entregado en fecha</div>
+                </div>
+                <div class="stat-card" style="padding:8px 10px">
+                  <div style="font-size:10px;color:#475569;font-weight:700;text-transform:uppercase">Último Saldo</div>
+                  <div id="payHistLastBal" style="font-size:15px;font-weight:900;color:#0f172a">Saldado (0 Gs.)</div>
+                  <div id="payHistLastDate" style="font-size:10px;color:#64748b">Sin movimientos</div>
+                </div>
+              </div>
+            </div>
+
+            <div style="overflow-x:auto">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Fecha Pago / Período</th>
+                    <th>Empleado</th>
+                    <th>Horas (Norm / Ext)</th>
+                    <th>Ganado / Anticipo</th>
+                    <th>Cobrado (Pagado)</th>
+                    <th>Saldo (Favor / Contra)</th>
+                    <th>Hoja</th>
+                  </tr>
+                </thead>
+                <tbody id="payHistBody"></tbody>
+              </table>
+            </div>
           </div>
         </div>
 
@@ -982,67 +1146,160 @@ body.mob-only .screen{border-radius:0!important;min-height:100dvh!important;over
 
       <div id="mobApp" class="hidden" style="display:flex;flex-direction:column;flex:1">
         <div class="mob-head">
-          <div class="mob-head-row">
-            <div style="display:flex;align-items:center;gap:8px;min-width:0">
-              <button type="button" class="logo-pick-btn" onclick="openMobileLogoPicker()" title="Tocar logo para cambiar desde galería">
-                <img id="mobHeadLogo" src="/icon-192.png" class="logo-img" alt="Logo"/>
-                <span class="logo-cam">📷</span>
-              </button>
-              <div style="min-width:0">
-                <div style="font-weight:800;font-size:14px">CARL PETERS</div>
-                <div id="mobLiveTag" class="live-tag on">● EN VIVO • Funcionario</div>
-                <div id="mMeta" style="font-size:11px;color:#cbd5e1"></div>
+          <div class="mob-gps-ribbon">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 110-5 2.5 2.5 0 010 5z"/></svg>
+            <span>GPS EN VIVO</span>
+          </div>
+          <div class="mob-head-inner">
+            <div class="mob-head-row">
+              <div style="display:flex;align-items:center;gap:9px;min-width:0">
+                <button type="button" class="logo-pick-btn" onclick="openMobileLogoPicker()" title="Tocar logo para cambiar desde galería">
+                  <img id="mobHeadLogo" src="/icon-192.png" class="logo-img" alt="Logo"/>
+                  <span class="logo-cam">📷</span>
+                </button>
+                <div style="min-width:0">
+                  <div style="font-weight:900;font-size:15px;letter-spacing:.02em;line-height:1.15">CARL PETERS</div>
+                  <div id="mobLiveTag" class="live-tag on">● EN VIVO • Funcionario</div>
+                  <div id="mMeta" style="font-size:11px;color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div>
+                </div>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center">
+                <button type="button" id="mobInstallIconApp" class="lock-ico" onclick="handleMobileInstallAction()" title="Instalar o compartir app">📲</button>
+                <button type="button" class="lock-ico" onclick="unlockAdminPin()" title="Acceso Admin">🔒</button>
               </div>
             </div>
-            <div style="display:flex;gap:6px;align-items:center">
-              <button type="button" id="mobInstallIconApp" class="lock-ico" onclick="handleMobileInstallAction()" title="Instalar o compartir app">📲</button>
-              <button type="button" class="lock-ico" onclick="unlockAdminPin()" title="Acceso Admin">🔒</button>
+            <div class="mob-head-clock-row">
+              <div id="mClock" style="font-size:12.5px;font-weight:800;color:#4ade80;font-variant-numeric:tabular-nums">--:--:--</div>
+              <button type="button" class="mob-logout-btn" onclick="mobLogout()">Salir / Cambiar</button>
             </div>
           </div>
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;gap:6px">
-            <div id="mClock" style="font-size:12px;font-weight:700;color:#4ade80">--:--:--</div>
-            <button type="button" class="btn btn-err" style="padding:4px 8px;font-size:11px" onclick="mobLogout()">Salir / Cambiar</button>
-          </div>
         </div>
+
         <div class="mob-body">
           <div class="tabs-2">
             <button type="button" id="subPunchBtn" class="tab-btn active" onclick="setMobSub('punch')">☝ Marcar Hora</button>
             <button type="button" id="subHoursBtn" class="tab-btn" onclick="setMobSub('hours')">📊 Mis Horas</button>
           </div>
-          <div id="subPunch" style="display:flex;flex-direction:column;gap:5px;flex:1">
-            <div style="display:flex;gap:5px;align-items:center">
-              <button type="button" class="btn btn-out" style="padding:5px 9px" onclick="shiftMobDate(-1)">◀</button>
-              <input id="mDate" type="date" style="padding:5px 8px;font-size:12px" onchange="renderMob()"/>
-              <button type="button" class="btn btn-out" style="padding:5px 9px" onclick="shiftMobDate(1)">▶</button>
+
+          <div id="subPunch" style="display:flex;flex-direction:column;gap:9px;flex:1">
+            <div class="mob-date-bar">
+              <button type="button" class="mob-date-nav" onclick="shiftMobDate(-1)" aria-label="Día anterior">‹</button>
+              <input id="mDate" type="date" class="mob-date-input" onchange="renderMob()"/>
+              <button type="button" class="mob-date-nav" onclick="shiftMobDate(1)" aria-label="Día siguiente">›</button>
             </div>
+
             <div id="mobNightBanner" class="mob-night-banner hidden"></div>
-            <div class="grid-3" style="grid-template-columns:1fr 1fr;gap:6px">
-              <div class="card" style="margin:0;padding:5px 6px;text-align:center"><div id="mNorm" style="font-weight:800;font-size:12.5px">00h 00m 00s</div><span style="font-size:10px;color:var(--mut)">Normales (hasta 8h)</span></div>
-              <div class="card" style="margin:0;padding:5px 6px;text-align:center"><div id="mExt" style="font-weight:800;font-size:12.5px;color:var(--acc)">00h 00m 00s</div><span style="font-size:10px;color:var(--mut)">Extras (&gt; 8h)</span></div>
+
+            <div class="mob-rings-grid">
+              <div class="mob-ring-card">
+                <svg class="mob-ring-svg" viewBox="0 0 60 60" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="mobBlueGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stop-color="#38bdf8"/>
+                      <stop offset="100%" stop-color="#2563eb"/>
+                    </linearGradient>
+                  </defs>
+                  <circle class="mob-ring-bg" cx="30" cy="30" r="23" stroke="#dbeafe"/>
+                  <circle id="mNormRing" class="mob-ring-fg" cx="30" cy="30" r="23" stroke="url(#mobBlueGrad)" stroke-dasharray="144.51" stroke-dashoffset="144.51"/>
+                </svg>
+                <div id="mNorm" class="mob-ring-val">00h 00m 00s</div>
+                <span class="mob-ring-lbl">Normales (hasta 8h)</span>
+              </div>
+
+              <div class="mob-ring-card">
+                <svg class="mob-ring-svg" viewBox="0 0 60 60" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="mobGreenGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stop-color="#4ade80"/>
+                      <stop offset="100%" stop-color="#16a34a"/>
+                    </linearGradient>
+                  </defs>
+                  <circle class="mob-ring-bg" cx="30" cy="30" r="23" stroke="#dcfce7"/>
+                  <circle id="mExtRing" class="mob-ring-fg" cx="30" cy="30" r="23" stroke="url(#mobGreenGrad)" stroke-dasharray="144.51" stroke-dashoffset="144.51"/>
+                </svg>
+                <div id="mExt" class="mob-ring-val">00h 00m 00s</div>
+                <span class="mob-ring-lbl">Extras (&gt; 8h)</span>
+              </div>
             </div>
-            <div id="mMarks" class="card mob-marks-box"></div>
-            <div id="mobUserMarquee" class="mob-user-marquee" aria-hidden="true">
-              <span id="mobUserMarqueeText" class="mob-user-marquee-text"></span>
-            </div>
+
+            <div id="mMarks" class="mob-marks-box"></div>
+
             <div class="fp-zone">
-              <div id="fpLbl" style="font-size:11.5px;font-weight:700">Tocar huella para marcar</div>
-              <button type="button" id="fpBtn" class="fp-btn" aria-label="Huella" onpointerdown="fpDown()" onpointerup="fpUp()" onpointerleave="fpCancel()">
-                <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0015.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 008 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4"/></svg>
-              </button>
+              <div id="fpLbl" style="font-size:12px;font-weight:700;color:#1e293b">Tocar huella para marcar</div>
+              <div class="fp-hero-row">
+                <div id="mobUserMarquee" class="fp-emp-side">
+                  <span id="mobUserMarqueeText"></span>
+                </div>
+                <button type="button" id="fpBtn" class="fp-btn" aria-label="Huella" onpointerdown="fpDown()" onpointerup="fpUp()" onpointerleave="fpCancel()">
+                  <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0015.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 008 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4"/></svg>
+                </button>
+                <div aria-hidden="true"></div>
+              </div>
               <button type="button" id="btnMobAddExtra" class="btn mob-extra-btn hidden" onclick="unlockMobExtraShift()">+ Agregar Otra Marcación</button>
-              <div id="fpMsg" style="font-size:10px;color:var(--mut);margin-top:3px">GPS activo cada 10s</div>
+              <div id="fpMsg" style="font-size:10.5px;color:#64748b;font-weight:600;margin-top:4px">GPS activo cada 10s</div>
             </div>
           </div>
-          <div id="subHours" class="hidden" style="display:flex;flex-direction:column;gap:6px;flex:1">
-            <div class="grid-3" style="grid-template-columns:1fr 1fr;gap:6px">
-              <div><label style="margin-bottom:2px;font-size:10.5px">Período</label><select id="hRange" style="padding:5px 7px;font-size:12px" onchange="renderMobHours()"><option value="WEEK">Semana</option><option value="1">1ra Quincena</option><option value="2">2da Quincena</option><option value="ALL">Mes</option></select></div>
-              <div><label style="margin-bottom:2px;font-size:10.5px">Mes</label><input id="hMonth" type="month" style="padding:5px 7px;font-size:12px" onchange="renderMobHours()"/></div>
+
+          <div id="subHours" class="hidden" style="display:flex;flex-direction:column;gap:8px;flex:1">
+            <div class="mh-visual-card">
+              <div class="mh-card-head">
+                <button type="button" class="mob-date-nav" onclick="shiftMobHoursNav(-1)" aria-label="Período anterior">‹</button>
+                <div id="mhVisualTitle" class="mh-card-title">Horario Semanal</div>
+                <button type="button" class="mob-date-nav" onclick="shiftMobHoursNav(1)" aria-label="Período siguiente">›</button>
+              </div>
+
+              <div id="mhWeekStrip" class="mh-week-strip"></div>
+
+              <div class="mh-metric-block">
+                <div class="mh-metric-head">
+                  <span class="mh-metric-ico blue" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                  </span>
+                  <div>
+                    <div class="mh-metric-lbl">Total Horas Trabajadas:</div>
+                    <div id="hTot" class="mh-metric-val">00h 00m 00s</div>
+                  </div>
+                </div>
+                <div id="mhBarChart" class="mh-bars-wrap"></div>
+              </div>
+
+              <div class="mh-metric-block">
+                <div class="mh-metric-head">
+                  <span class="mh-metric-ico teal" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M12 12a4.2 4.2 0 100-8.4 4.2 4.2 0 000 8.4zm0 2c-3.8 0-7 2-7 4.4V20h14v-1.6c0-2.4-3.2-4.4-7-4.4z"/></svg>
+                  </span>
+                  <div>
+                    <div class="mh-metric-lbl">Normales Cumplidas:</div>
+                    <div id="hNorm" class="mh-metric-val sub">00h 00m 00s</div>
+                  </div>
+                </div>
+                <div id="mhNormSegs" class="mh-segs-wrap"></div>
+              </div>
+
+              <div class="mh-metric-block">
+                <div class="mh-metric-head">
+                  <span class="mh-metric-ico green" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
+                  </span>
+                  <div>
+                    <div class="mh-metric-lbl">Horas Extra Acumuladas:</div>
+                    <div id="hExt" class="mh-metric-val sub">00h 00m 00s</div>
+                  </div>
+                </div>
+                <div id="mhExtSegs" class="mh-segs-wrap"></div>
+              </div>
+
+              <div class="mh-week-switch">
+                <button type="button" id="mhBtnWeekNow" class="mh-wsw-btn active" onclick="setMobWeekPreset(0)">Semana Actual</button>
+                <button type="button" id="mhBtnWeekPrev" class="mh-wsw-btn" onclick="setMobWeekPreset(-1)">Semana Pasada</button>
+              </div>
             </div>
-            <div class="grid-3" style="grid-template-columns:repeat(3,minmax(0,1fr));gap:5px">
-              <div class="card" style="margin:0;padding:5px 4px;text-align:center"><div id="hNorm" style="font-weight:800;font-size:11px;white-space:nowrap">00h 00m 00s</div><span style="font-size:9.5px;color:var(--mut)">Normales</span></div>
-              <div class="card" style="margin:0;padding:5px 4px;text-align:center"><div id="hExt" style="font-weight:800;font-size:11px;color:var(--acc);white-space:nowrap">00h 00m 00s</div><span style="font-size:9.5px;color:var(--mut)">Extras</span></div>
-              <div class="card" style="margin:0;padding:5px 4px;text-align:center"><div id="hTot" style="font-weight:800;font-size:11px;color:var(--ok);white-space:nowrap">00h 00m 00s</div><span style="font-size:9.5px;color:var(--mut)">Total</span></div>
+
+            <div class="mh-filter-bar">
+              <div><label style="margin-bottom:2px;font-size:10px">Período</label><select id="hRange" style="padding:5px 7px;font-size:11.5px" onchange="onMobRangeSelectChange()"><option value="WEEK">Semana</option><option value="1">1ra Quincena</option><option value="2">2da Quincena</option><option value="ALL">Mes</option></select></div>
+              <div><label style="margin-bottom:2px;font-size:10px">Mes</label><input id="hMonth" type="month" style="padding:5px 7px;font-size:11.5px" onchange="renderMobHours()"/></div>
             </div>
+
             <div id="hList" class="mh-list"></div>
           </div>
         </div>
@@ -1121,6 +1378,22 @@ body.mob-only .screen{border-radius:0!important;min-height:100dvh!important;over
       <button type="submit" class="btn btn-ok">✓ Guardar Hora</button>
     </div>
   </form>
+</div>
+
+<!-- HOJA DE PAGO / RECIBO COMPLETO MODAL -->
+<div id="paySheetModal" class="cp-modal-bg hidden">
+  <div class="cp-modal" style="max-width:860px;max-height:92vh;display:flex;flex-direction:column;gap:10px;padding:16px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;border-bottom:1px solid var(--bdr);padding-bottom:8px">
+      <strong id="paySheetModalTitle" style="font-size:15px">📄 Hoja de Pago de Salario</strong>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+        <button type="button" class="btn btn-dark btn-sm" onclick="printActivePaySheet()">🖨️ Imprimir Hoja</button>
+        <button type="button" class="btn btn-pri btn-sm" onclick="downloadActivePaySheetPdf()">📄 Descargar PDF</button>
+        <a id="paySheetWaBtn" class="btn btn-ok btn-sm" href="#" target="_blank" rel="noopener noreferrer">📲 WhatsApp</a>
+        <button type="button" class="btn btn-err btn-sm" onclick="closePaySheetModal()">✕ Cerrar</button>
+      </div>
+    </div>
+    <div id="paySheetPreviewBody" style="overflow-y:auto;background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:16px;flex:1"></div>
+  </div>
 </div>
 
 <!-- PWA INSTALL / SHARE MODAL -->

@@ -270,9 +270,21 @@
         "normalSubtotal": { "type": "number" },
         "extraSubtotal": { "type": "number" },
         "previousBalance": { "type": "number" },
+        "advanceAmount": { "type": "number", "description": "Anticipo manual descontado en la liquidación (Gs.)." },
         "ipsDeduction": { "type": "number" },
         "netTotal": { "type": "number" },
         "ipsApplied": { "type": "boolean" },
+        "paidDate": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^(|[0-9]{4}-[0-9]{2}-[0-9]{2})$"
+        },
+        "paidAmount": { "type": "number" },
+        "remainingBalance": { "type": "number" },
+        "dayDetails": {
+          "type": "array",
+          "description": "Detalle diario acotado (hasta 120 días) con horas y ganancias normales/extras separadas."
+        },
         "summary": { "type": "string", "maxLength": 600 },
         "createdAt": { "type": "string", "format": "date-time" }
       },

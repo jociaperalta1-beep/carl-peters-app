@@ -128,6 +128,15 @@ export interface GpsHistoryDoc {
   updatedAt?: Timestamp | string;
 }
 
+export interface PayrollDayDetail {
+  date: string;
+  marksSummary: string;
+  normSec: number;
+  extSec: number;
+  normGs: number;
+  extGs: number;
+}
+
 export interface PayrollLiquidationDoc {
   id: string;
   type: 'salary' | 'legal';
@@ -146,9 +155,14 @@ export interface PayrollLiquidationDoc {
   normalSubtotal: number;
   extraSubtotal: number;
   previousBalance: number;
+  advanceAmount?: number;
   ipsDeduction: number;
   netTotal: number;
   ipsApplied: boolean;
+  paidDate?: string;
+  paidAmount?: number;
+  remainingBalance?: number;
+  dayDetails?: PayrollDayDetail[];
   summary: string;
   createdAt?: Timestamp | string;
 }

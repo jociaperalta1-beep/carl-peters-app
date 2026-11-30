@@ -73,6 +73,10 @@ service cloud.firestore {
       return (v is float || v is int) && v >= 0 && v <= maxVal;
     }
 
+    function isSignedNum(v, maxAbs) {
+      return (v is float || v is int) && v >= -maxAbs && v <= maxAbs;
+    }
+
     // === Entity Validation Blueprints ===
     function isValidCompanySettings(data) {
       return data.keys().hasAll(['companyLogo', 'wd', 'sat', 'updatedAt']) &&
@@ -122,7 +126,7 @@ service cloud.firestore {
         (!('hasIps' in data) || data.hasIps is bool) &&
         (!('ipsAmount' in data) || isNonNegNum(data.ipsAmount, 100000000)) &&
         (!('lastClosedDate' in data) || isValidDateOrEmpty(data.lastClosedDate)) &&
-        (!('carryOverBalance' in data) || isNonNegNum(data.carryOverBalance, 1000000000)) &&
+        (!('carryOverBalance' in data) || isSignedNum(data.carryOverBalance, 1000000000)) &&
         (!('pinResetEnabled' in data) || data.pinResetEnabled is bool) &&
         data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
         data.email is string && data.email.size() <= 120 &&
@@ -189,7 +193,9 @@ service cloud.firestore {
           'type', 'employeeId', 'ownerUid', 'empName', 'empCi', 'sector',
           'periodStart', 'periodEnd', 'daysCount', 'normalSec', 'extraSec',
           'hourlyRate', 'overtimePct', 'normalSubtotal', 'extraSubtotal',
-          'previousBalance', 'ipsDeduction', 'netTotal', 'ipsApplied', 'summary', 'createdAt'
+          'previousBalance', 'advanceAmount', 'ipsDeduction', 'netTotal', 'ipsApplied',
+          'paidDate', 'paidAmount', 'remainingBalance', 'dayDetails',
+          'summary', 'createdAt'
         ]) &&
         (data.type == 'salary' || data.type == 'legal') &&
         isValidId(data.employeeId) &&
@@ -206,10 +212,15 @@ service cloud.firestore {
         isNonNegNum(data.overtimePct, 500) &&
         isNonNegNum(data.normalSubtotal, 10000000000) &&
         isNonNegNum(data.extraSubtotal, 10000000000) &&
-        isNonNegNum(data.previousBalance, 10000000000) &&
+        isSignedNum(data.previousBalance, 10000000000) &&
+        (!('advanceAmount' in data) || isNonNegNum(data.advanceAmount, 10000000000)) &&
         isNonNegNum(data.ipsDeduction, 10000000000) &&
-        isNonNegNum(data.netTotal, 10000000000) &&
+        isSignedNum(data.netTotal, 10000000000) &&
         data.ipsApplied is bool &&
+        (!('paidDate' in data) || isValidDateOrEmpty(data.paidDate)) &&
+        (!('paidAmount' in data) || isNonNegNum(data.paidAmount, 10000000000)) &&
+        (!('remainingBalance' in data) || isSignedNum(data.remainingBalance, 10000000000)) &&
+        (!('dayDetails' in data) || (data.dayDetails is list && data.dayDetails.size() <= 120 && (data.dayDetails.size() == 0 || data.dayDetails[0] is map))) &&
         data.summary is string && data.summary.size() <= 600 &&
         data.createdAt == request.time;
     }

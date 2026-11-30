@@ -40,6 +40,7 @@ import {
   buildWhatsappUrls,
   downloadReceiptHtmlForPdf,
   fmtGsRow,
+  renderPrintableReceipt,
   triggerPrintReceipt,
   type ReceiptDocument,
 } from './receipts';
@@ -59,6 +60,7 @@ import {
   type ManualExpenseDoc,
   type MapLayerMode,
   type MobSubTab,
+  type PayrollDayDetail,
   type PayrollLiquidationDoc,
   type PunchTimestamps,
   type RankingDateFilter,
@@ -107,6 +109,7 @@ interface PulledSalaryContext {
   previousBalance: number;
   pulledDates: string[];
   pulledMarkIds: string[];
+  dayDetails: PayrollDayDetail[];
 }
 
 const MASTER_PIN = '5722677';
@@ -227,7 +230,11 @@ let pulledSalary: PulledSalaryContext = {
   previousBalance: 0,
   pulledDates: [],
   pulledMarkIds: [],
+  dayDetails: [],
 };
+let payPaidManuallyEdited = false;
+let activePaySheetDoc: ReceiptDocument | null = null;
+let activePaySheetFilename = 'Hoja_Pago_Salario.html';
 
 // PWA Install & Share State
 let deferredInstallPrompt: BeforeInstallPromptEvent | null = null;
@@ -344,7 +351,7 @@ async function flushPendingAdminSync(): Promise<void> {
   const remainingPayrolls: PayrollLiquidationDoc[] = [];
   for (const p of pending.payrolls) {
     try {
-      await setDoc(doc(db, 'payrolls', p.id), {
+      const payload: Record<string, unknown> = {
         type: p.type,
         employeeId: p.employeeId,
         ownerUid: p.ownerUid || currentUser.uid,
@@ -366,7 +373,15 @@ async function flushPendingAdminSync(): Promise<void> {
         ipsApplied: p.ipsApplied,
         summary: p.summary.slice(0, SCHEMA_LIMITS.SUMMARY_MAX),
         createdAt: serverTimestamp(),
-      });
+      };
+      if (typeof p.advanceAmount === 'number' && p.advanceAmount > 0) {
+        payload.advanceAmount = Math.max(0, Math.round(p.advanceAmount));
+      }
+      if (p.paidDate && SCHEMA_LIMITS.DATE_PATTERN.test(p.paidDate)) payload.paidDate = p.paidDate;
+      if (typeof p.paidAmount === 'number') payload.paidAmount = Math.max(0, Math.round(p.paidAmount));
+      if (typeof p.remainingBalance === 'number') payload.remainingBalance = Math.round(p.remainingBalance);
+      if (Array.isArray(p.dayDetails) && p.dayDetails.length > 0) payload.dayDetails = p.dayDetails.slice(0, 120);
+      await setDoc(doc(db, 'payrolls', p.id), payload);
     } catch (error) {
       handleFirestoreError(error, OperationType.CREATE, `payrolls/${p.id}`);
       remainingPayrolls.push(p);
@@ -1348,7 +1363,6 @@ function applyBrandingAndRules(): void {
   const hasCustomLogo = Boolean(state.companyLogo);
   const logo = state.companyLogo || '/icon-192.png';
   const topLogo = $<HTMLImageElement>('topLogo');
-  const sideLogo = $<HTMLImageElement>('sideLogo');
   const cfgLogo = $<HTMLImageElement>('cfgLogo');
   const calPrintLogo = $<HTMLImageElement>('calPrintLogo');
   const mobAuthLogo = $<HTMLImageElement>('mobAuthLogo');
@@ -1356,7 +1370,6 @@ function applyBrandingAndRules(): void {
   const cfgLogoStatus = $('cfgLogoStatus');
 
   if (topLogo) topLogo.src = logo;
-  if (sideLogo) sideLogo.src = logo;
   if (cfgLogo) cfgLogo.src = logo;
   if (calPrintLogo) calPrintLogo.src = logo;
   if (mobAuthLogo) mobAuthLogo.src = logo;
@@ -1864,6 +1877,7 @@ function renderEmployees(): void {
   syncSelect(payEmp, false);
   syncSelect(legEmp, false);
   syncSelect($<HTMLSelectElement>('addHrEmp'), false);
+  syncPayHistEmpDropdown();
 }
 
 function onNewEmpIpsToggle(): void {
@@ -2124,8 +2138,26 @@ function syncPayIpsFromEmployee(emp: EmployeeDoc | undefined): void {
   if (ipsInput) ipsInput.value = String(empIpsGs);
 }
 
+function buildMarkCompactSummary(mk: AttendanceMarkDoc): string {
+  const parts: string[] = [];
+  if (mk.e1 || mk.s2) parts.push(`${(mk.e1 || '—').slice(0, 5)}–${(mk.s2 || '—').slice(0, 5)}`);
+  if (mk.e3 || mk.s4) parts.push(`${(mk.e3 || '—').slice(0, 5)}–${(mk.s4 || '—').slice(0, 5)}`);
+  const extras = Array.isArray(mk.extraPunches) ? mk.extraPunches : [];
+  extras.forEach((p) => {
+    if (p.in || p.out) parts.push(`${(p.in || '—').slice(0, 5)}–${(p.out || '—').slice(0, 5)}`);
+  });
+  return parts.join(' / ') || '—';
+}
+
+function formatDateDMY(iso?: string): string {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso || todayStr();
+  const [y, m, d] = iso.split('-');
+  return `${d}/${m}/${y}`;
+}
+
 function resetSalaryViewToZero(silent = true): void {
   const t = todayStr();
+  payPaidManuallyEdited = false;
   pulledSalary = {
     employeeId: '',
     periodStart: t,
@@ -2136,14 +2168,18 @@ function resetSalaryViewToZero(silent = true): void {
     previousBalance: 0,
     pulledDates: [],
     pulledMarkIds: [],
+    dayDetails: [],
   };
   const setVal = (id: string, val: string) => {
     const el = $<HTMLInputElement>(id);
     if (el) el.value = val;
   };
   setVal('payRate', '0');
+  setVal('payAdvanceInput', '0');
   setVal('payOtPct', '50');
   setVal('payIpsInput', '0');
+  setVal('payPaidInput', '0');
+  setVal('payDateInput', t);
   const ipsChk = $<HTMLInputElement>('payApplyIps');
   if (ipsChk) ipsChk.checked = false;
   const rangeInfo = $('payRangeInfo');
@@ -2158,6 +2194,16 @@ function resetSalaryViewToZero(silent = true): void {
   recalcSalaryLive();
   renderCal();
   if (!silent) showToast('Pantalla de Pago de Salario limpia', 'info');
+}
+
+function onPayPaidManualInput(): void {
+  payPaidManuallyEdited = true;
+  recalcSalaryLive();
+}
+
+function resetPaidAmountToAuto(): void {
+  payPaidManuallyEdited = false;
+  recalcSalaryLive();
 }
 
 function onPayEmpChange(): void {
@@ -2245,6 +2291,7 @@ async function pullHoursSinceLastClose(silent = false): Promise<void> {
   let daysCount = 0;
   const pulledDates: string[] = [];
   const pulledMarkIds: string[] = [];
+  const dayDetails: PayrollDayDetail[] = [];
 
   for (const mk of openMarks) {
     const hasAnyPunch = Boolean(
@@ -2264,6 +2311,14 @@ async function pullHoursSinceLastClose(silent = false): Promise<void> {
       daysCount++;
       normalSec += normSec;
       extraSec += extSec;
+      dayDetails.push({
+        date: mk.date,
+        marksSummary: buildMarkCompactSummary(mk),
+        normSec,
+        extSec,
+        normGs: 0,
+        extGs: 0,
+      });
     }
   }
 
@@ -2273,8 +2328,12 @@ async function pullHoursSinceLastClose(silent = false): Promise<void> {
       ? shiftDateStr(lastClosed, 1)
       : today;
 
-  // Detect previous balance: stored carryOverBalance
-  const storedCarry = Number(emp.carryOverBalance || 0);
+  // Detect previous balance: stored carryOverBalance (positive = saldo a favor, negative = anticipo en contra)
+  const storedCarry = Math.round(Number(emp.carryOverBalance || 0));
+
+  payPaidManuallyEdited = false;
+  const payDateEl = $<HTMLInputElement>('payDateInput');
+  if (payDateEl && !payDateEl.value) payDateEl.value = today;
 
   pulledSalary = {
     employeeId: emp.id,
@@ -2286,6 +2345,7 @@ async function pullHoursSinceLastClose(silent = false): Promise<void> {
     previousBalance: storedCarry,
     pulledDates,
     pulledMarkIds,
+    dayDetails,
   };
 
   // Auto-pull employee's IPS status & Gs. amount (CON IPS -> emp.ipsAmount; SIN IPS -> 0)
@@ -2318,9 +2378,12 @@ function getCurrentSalaryCalc() {
   const empId = $<HTMLSelectElement>('payEmp')?.value || '';
   const emp = state.employees.find((e) => e.id === empId) || null;
   const hourlyRate = Math.max(0, Number($<HTMLInputElement>('payRate')?.value) || 0);
+  const advanceAmount = Math.max(0, Math.round(Number($<HTMLInputElement>('payAdvanceInput')?.value) || 0));
   const overtimePct = Math.min(500, Math.max(0, Number($<HTMLInputElement>('payOtPct')?.value) || 0));
   const ipsInputVal = Math.max(0, Math.round(Number($<HTMLInputElement>('payIpsInput')?.value) || 0));
   const applyIps = Boolean($<HTMLInputElement>('payApplyIps')?.checked) && ipsInputVal > 0;
+  const rawPayDate = ($<HTMLInputElement>('payDateInput')?.value || '').trim();
+  const paidDate = SCHEMA_LIMITS.DATE_PATTERN.test(rawPayDate) ? rawPayDate : todayStr();
 
   const ctx =
     pulledSalary.employeeId && pulledSalary.employeeId === empId
@@ -2332,29 +2395,54 @@ function getCurrentSalaryCalc() {
           daysCount: 0,
           normalSec: 0,
           extraSec: 0,
-          previousBalance: pulledSalary.employeeId === '' ? 0 : Number(emp?.carryOverBalance || 0),
+          previousBalance: pulledSalary.employeeId === '' ? 0 : Math.round(Number(emp?.carryOverBalance || 0)),
           pulledDates: [],
           pulledMarkIds: [],
+          dayDetails: [],
         };
 
   const extraUnitRate = hourlyRate * (1 + overtimePct / 100);
   const normalSubtotal = Math.round((ctx.normalSec / 3600) * hourlyRate);
   const extraSubtotal = Math.round((ctx.extraSec / 3600) * extraUnitRate);
-  const gross = normalSubtotal + extraSubtotal + ctx.previousBalance;
+  const totalEarnedHours = normalSubtotal + extraSubtotal;
+  const gross = totalEarnedHours + ctx.previousBalance;
   const ipsDeduction = applyIps ? ipsInputVal : 0;
-  const netTotal = Math.max(0, gross - ipsDeduction);
+  const netTotal = gross - ipsDeduction - advanceAmount;
+
+  const autoPaidAmount = Math.max(0, netTotal);
+  const paidInputEl = $<HTMLInputElement>('payPaidInput');
+  const paidAmount = payPaidManuallyEdited
+    ? Math.max(0, Math.round(Number(paidInputEl?.value) || 0))
+    : autoPaidAmount;
+  const remainingBalance = netTotal - paidAmount;
+
+  const computedDayDetails: PayrollDayDetail[] = (ctx.dayDetails || []).slice(0, 120).map((d) => ({
+    date: d.date,
+    marksSummary: d.marksSummary,
+    normSec: d.normSec,
+    extSec: d.extSec,
+    normGs: Math.round((d.normSec / 3600) * hourlyRate),
+    extGs: Math.round((d.extSec / 3600) * extraUnitRate),
+  }));
 
   return {
     emp,
     ...ctx,
+    dayDetails: computedDayDetails,
     hourlyRate,
+    advanceAmount,
     overtimePct,
     extraUnitRate,
     normalSubtotal,
     extraSubtotal,
+    totalEarnedHours,
     ipsDeduction,
     applyIps,
     netTotal,
+    paidDate,
+    paidAmount,
+    autoPaidAmount,
+    remainingBalance,
   };
 }
 
@@ -2364,6 +2452,15 @@ function recalcSalaryLive(): void {
     const el = $(id);
     if (el) el.textContent = val;
   };
+  const paidInputEl = $<HTMLInputElement>('payPaidInput');
+  if (paidInputEl && !payPaidManuallyEdited) {
+    paidInputEl.value = String(c.autoPaidAmount);
+  }
+  const payDateEl = $<HTMLInputElement>('payDateInput');
+  if (payDateEl && !payDateEl.value) {
+    payDateEl.value = c.paidDate;
+  }
+
   setTxt('payOtPctLbl', String(c.overtimePct));
   setTxt('payNormHrs', `${fmtHMS(c.normalSec)} (${fmtHoursDec(c.normalSec)})`);
   setTxt('payNormUnit', fmtGs(c.hourlyRate));
@@ -2371,9 +2468,92 @@ function recalcSalaryLive(): void {
   setTxt('payExtHrs', `${fmtHMS(c.extraSec)} (${fmtHoursDec(c.extraSec)})`);
   setTxt('payExtUnit', fmtGs(c.extraUnitRate));
   setTxt('payExtSub', fmtGs(c.extraSubtotal));
-  setTxt('payPrevBal', fmtGs(c.previousBalance));
+
+  const prevBalEl = $('payPrevBal');
+  const prevBalBadge = $('payPrevBalBadge');
+  if (prevBalEl) {
+    prevBalEl.textContent = c.previousBalance > 0 ? `+ ${fmtGs(c.previousBalance)}` : fmtGs(c.previousBalance);
+    prevBalEl.style.color = c.previousBalance > 0 ? '#16a34a' : c.previousBalance < 0 ? '#dc2626' : '#0f172a';
+  }
+  if (prevBalBadge) {
+    if (c.previousBalance > 0) {
+      prevBalBadge.className = 'pill-ok';
+      prevBalBadge.textContent = 'A favor';
+    } else if (c.previousBalance < 0) {
+      prevBalBadge.className = 'pill-warn';
+      prevBalBadge.textContent = 'Anticipo / En contra';
+    } else {
+      prevBalBadge.className = 'pill-gray';
+      prevBalBadge.textContent = 'Sin saldo';
+    }
+  }
+
+  const advValEl = $('payAdvVal');
+  const advBadge = $('payAdvBadge');
+  if (advValEl) {
+    advValEl.textContent = c.advanceAmount > 0 ? `- ${fmtGs(c.advanceAmount)}` : '0 Gs.';
+  }
+  if (advBadge) {
+    if (c.advanceAmount > 0) {
+      advBadge.className = 'pill-warn';
+      advBadge.textContent = 'Descontado';
+    } else {
+      advBadge.className = 'pill-gray';
+      advBadge.textContent = 'Sin anticipo';
+    }
+  }
+
   setTxt('payIpsVal', c.ipsDeduction > 0 ? `- ${fmtGs(c.ipsDeduction)}` : '0 Gs.');
-  setTxt('payNetTotal', fmtGs(c.netTotal));
+  const netEl = $('payNetTotal');
+  if (netEl) {
+    netEl.textContent = fmtGs(c.netTotal);
+    netEl.style.color = c.netTotal < 0 ? '#f87171' : '#4ade80';
+  }
+
+  const remBadge = $('payRemBalBadge');
+  const remLabel = $('payRemBalLabel');
+  const remVal = $('payRemBalVal');
+  const remHint = $('payRemBalHint');
+  if (c.remainingBalance > 0) {
+    if (remBadge) {
+      remBadge.className = 'pill-ok';
+      remBadge.textContent = `🟢 Saldo a Favor: +${fmtGs(c.remainingBalance)}`;
+    }
+    if (remLabel) remLabel.textContent = 'Saldo a Favor del Empleado';
+    if (remVal) {
+      remVal.textContent = `+ ${fmtGs(c.remainingBalance)}`;
+      remVal.style.color = '#16a34a';
+    }
+    if (remHint) {
+      remHint.textContent = `Pagado en fecha ${formatDateDMY(c.paidDate)}: ${fmtGs(c.paidAmount)}. Quedan +${fmtGs(c.remainingBalance)} a favor del funcionario para el próximo pago.`;
+    }
+  } else if (c.remainingBalance < 0) {
+    if (remBadge) {
+      remBadge.className = 'pill-warn';
+      remBadge.textContent = `🔴 Anticipo / En Contra: ${fmtGs(c.remainingBalance)}`;
+    }
+    if (remLabel) remLabel.textContent = 'Saldo en Contra (Anticipo)';
+    if (remVal) {
+      remVal.textContent = fmtGs(c.remainingBalance);
+      remVal.style.color = '#dc2626';
+    }
+    if (remHint) {
+      remHint.textContent = `Pagado en fecha ${formatDateDMY(c.paidDate)}: ${fmtGs(c.paidAmount)}. Lleva anticipo de ${fmtGs(Math.abs(c.remainingBalance))} que se descontará automáticamente en el próximo pago.`;
+    }
+  } else {
+    if (remBadge) {
+      remBadge.className = 'pill-blue';
+      remBadge.textContent = '✅ Saldado (0 Gs.)';
+    }
+    if (remLabel) remLabel.textContent = 'Saldo Resultante';
+    if (remVal) {
+      remVal.textContent = '0 Gs.';
+      remVal.style.color = '#0f172a';
+    }
+    if (remHint) {
+      remHint.textContent = `Se precarga automáticamente el total neto (${fmtGs(c.autoPaidAmount)}). Si lleva solo una parte o un anticipo, edita el monto arriba.`;
+    }
+  }
 
   const ipsBadge = $('payIpsBadge');
   if (ipsBadge) {
@@ -2400,23 +2580,30 @@ async function liquidateAndClosePeriod(): Promise<void> {
     showToast('Selecciona un funcionario', 'err');
     return;
   }
+  const balanceDesc =
+    c.remainingBalance > 0
+      ? `Saldo a favor del funcionario: +${fmtGs(c.remainingBalance)}`
+      : c.remainingBalance < 0
+        ? `Saldo en contra (anticipo): ${fmtGs(c.remainingBalance)}`
+        : 'Saldo final: 0 Gs. (Saldado)';
+
+  const advLine = c.advanceAmount > 0 ? `\nAnticipo manual descontado: -${fmtGs(c.advanceAmount)}` : '';
   const ok = await openModal({
-    title: `Liquidar y Cerrar Período — ${c.emp.name}`,
-    body: `Se registrará el pago por ${fmtGs(c.netTotal)} (${c.periodStart} al ${c.periodEnd}), Descuento IPS: ${fmtGs(c.ipsDeduction)}, se dejará el Saldo Anterior en 0 Gs. y el Calendario quedará en 00h 00m 00s hasta una nueva marcación.`,
-    confirmText: '✅ Confirmar Liquidación y Cierre',
+    title: `Pagar en Fecha — ${c.emp.name}`,
+    body: `Total Ganado en Horas: ${fmtGs(c.totalEarnedHours)} (${c.periodStart} al ${c.periodEnd})${advLine}\nTotal Neto a Cobrar: ${fmtGs(c.netTotal)}\nPagado en fecha ${formatDateDMY(c.paidDate)}: ${fmtGs(c.paidAmount)}\n${balanceDesc}\n\nAl confirmar se abrirá la Hoja de Pago lista para imprimir y el Calendario quedará en 00h 00m 00s hasta una nueva marcación.`,
+    confirmText: '💵 Confirmar Pago y Ver Hoja',
     confirmClass: 'btn-ok',
   });
   if (!ok) return;
 
   const payrollId = generateDocId('pay');
-  const summaryText = `Liquidación salarial ${c.periodStart} al ${c.periodEnd} (${c.daysCount} días). Norm: ${fmtHoursDec(c.normalSec)} × ${fmtGs(c.hourlyRate)}. Ext: ${fmtHoursDec(c.extraSec)} × ${fmtGs(c.extraUnitRate)} (+${c.overtimePct}%). IPS: ${fmtGs(c.ipsDeduction)}.`.slice(
+  const advSummaryPart = c.advanceAmount > 0 ? ` Anticipo: -${fmtGs(c.advanceAmount)}.` : '';
+  const summaryText = `Pago ${formatDateDMY(c.paidDate)} (${c.periodStart} al ${c.periodEnd}, ${c.daysCount}d). Norm: ${fmtHoursDec(c.normalSec)} (${fmtGs(c.normalSubtotal)}). Ext: ${fmtHoursDec(c.extraSec)} (${fmtGs(c.extraSubtotal)}).${advSummaryPart} Pagado: ${fmtGs(c.paidAmount)}. ${balanceDesc}.`.slice(
     0,
     SCHEMA_LIMITS.SUMMARY_MAX
   );
   const today = todayStr();
   const prevClosed = c.emp.lastClosedDate || '';
-  // If closing through today, set lastClosedDate to yesterday and clear today's liquidated mark doc
-  // so any NEW punch made later today or on future days immediately counts from 00h 00m 00s.
   const nextLastClosed = c.periodEnd >= today ? shiftDateStr(today, -1) : c.periodEnd;
 
   const marksToClear = new Set<string>(c.pulledMarkIds || []);
@@ -2447,12 +2634,22 @@ async function liquidateAndClosePeriod(): Promise<void> {
     normalSubtotal: c.normalSubtotal,
     extraSubtotal: c.extraSubtotal,
     previousBalance: c.previousBalance,
+    advanceAmount: c.advanceAmount,
     ipsDeduction: c.ipsDeduction,
     netTotal: c.netTotal,
     ipsApplied: c.applyIps,
+    paidDate: c.paidDate,
+    paidAmount: c.paidAmount,
+    remainingBalance: c.remainingBalance,
+    dayDetails: c.dayDetails,
     summary: summaryText,
     createdAt: new Date().toISOString(),
   };
+
+  // Build the complete Hoja de Pago BEFORE resetting the form so it displays immediately
+  const completedSheetDoc = buildSalaryReceiptDocFromPayroll(payrollRecord);
+  const slug = (c.emp.name || 'salario').replace(/[^a-zA-Z0-9]+/g, '_');
+  const sheetFilename = `Hoja_Pago_${slug}_${c.paidDate}.html`;
 
   let syncedToCloud = false;
   if (canWriteCloud && currentUser) {
@@ -2474,9 +2671,14 @@ async function liquidateAndClosePeriod(): Promise<void> {
         normalSubtotal: c.normalSubtotal,
         extraSubtotal: c.extraSubtotal,
         previousBalance: c.previousBalance,
+        advanceAmount: c.advanceAmount,
         ipsDeduction: c.ipsDeduction,
         netTotal: c.netTotal,
         ipsApplied: c.applyIps,
+        paidDate: c.paidDate,
+        paidAmount: c.paidAmount,
+        remainingBalance: c.remainingBalance,
+        dayDetails: c.dayDetails.slice(0, 120),
         summary: summaryText,
         createdAt: serverTimestamp(),
       });
@@ -2491,7 +2693,7 @@ async function liquidateAndClosePeriod(): Promise<void> {
 
       await updateDoc(doc(db, 'employees', c.emp.id), {
         lastClosedDate: nextLastClosed,
-        carryOverBalance: 0,
+        carryOverBalance: c.remainingBalance,
         hourlyRate: c.hourlyRate,
         overtimePct: c.overtimePct,
         updatedAt: serverTimestamp(),
@@ -2502,7 +2704,6 @@ async function liquidateAndClosePeriod(): Promise<void> {
     }
   }
 
-  // Always apply locally immediately (never block liquidation asking for Google login)
   if (!syncedToCloud) {
     const pending = loadPendingAdminSync();
     pending.payrolls.unshift(payrollRecord);
@@ -2510,7 +2711,6 @@ async function liquidateAndClosePeriod(): Promise<void> {
     for (const markId of marksToClear) {
       clearedSet.add(markId);
       const localMk = state.marks[markId];
-      // If current verified user owns this mark in Firestore, also zero it in Firestore directly
       if (currentUser && currentUser.emailVerified && localMk && localMk.ownerUid === currentUser.uid) {
         try {
           await updateDoc(doc(db, 'marks', markId), {
@@ -2530,7 +2730,7 @@ async function liquidateAndClosePeriod(): Promise<void> {
     pending.clearedMarkIds = Array.from(clearedSet);
     pending.employeePatches[c.emp.id] = {
       lastClosedDate: nextLastClosed,
-      carryOverBalance: 0,
+      carryOverBalance: c.remainingBalance,
       hourlyRate: c.hourlyRate,
       overtimePct: c.overtimePct,
     };
@@ -2542,7 +2742,7 @@ async function liquidateAndClosePeriod(): Promise<void> {
   }
 
   state.payrolls = [payrollRecord, ...state.payrolls.filter((p) => p.id !== payrollId)].sort((a, b) =>
-    b.periodEnd.localeCompare(a.periodEnd)
+    (b.paidDate || b.periodEnd).localeCompare(a.paidDate || a.periodEnd)
   );
 
   const empIdx = state.employees.findIndex((e) => e.id === c.emp?.id);
@@ -2550,7 +2750,7 @@ async function liquidateAndClosePeriod(): Promise<void> {
     state.employees[empIdx] = {
       ...state.employees[empIdx],
       lastClosedDate: nextLastClosed,
-      carryOverBalance: 0,
+      carryOverBalance: c.remainingBalance,
       hourlyRate: c.hourlyRate,
       overtimePct: c.overtimePct,
     };
@@ -2560,40 +2760,225 @@ async function liquidateAndClosePeriod(): Promise<void> {
   resetSalaryViewToZero(true);
   renderPayrollHistory();
   syncGlobalMarksDependents();
-  showToast('✓ Período liquidado y Calendario en 00h 00m 00s. Nuevas marcaciones sumarán desde cero.', 'ok');
+  showToast('✓ Pago registrado, Calendario en 00h 00m 00s y Hoja de Pago generada.', 'ok');
+  openPaySheetModal(completedSheetDoc, sheetFilename, `📄 Hoja de Pago — ${payrollRecord.empName}`);
 }
 
-function buildSalaryReceiptDoc(): ReceiptDocument {
-  const c = getCurrentSalaryCalc();
-  const empName = c.emp?.name || 'Funcionario';
-  const empCi = c.emp?.ci || '—';
-  const sector = c.emp?.sector || '—';
+function buildSalaryReceiptDocFromPayroll(p: PayrollLiquidationDoc): ReceiptDocument {
+  const empName = p.empName || 'Funcionario';
+  const empCi = p.empCi || '—';
+  const sector = p.sector || '—';
+  const extraUnitRate = p.hourlyRate * (1 + (p.overtimePct || 0) / 100);
+  const totalEarnedHours = (p.normalSubtotal || 0) + (p.extraSubtotal || 0);
+  const advanceAmount = Math.max(0, Math.round(Number(p.advanceAmount || 0)));
+  const paidDate = p.paidDate || p.periodEnd || todayStr();
+  const paidAmount = typeof p.paidAmount === 'number' ? p.paidAmount : Math.max(0, p.netTotal);
+  const remainingBalance =
+    typeof p.remainingBalance === 'number' ? p.remainingBalance : p.netTotal - paidAmount;
+
+  const days = Array.isArray(p.dayDetails) ? p.dayDetails : [];
+  const dayTableHtml =
+    days.length > 0
+      ? `<div style="margin-top:12px">
+          <div style="font-size:12px;font-weight:800;color:#0f172a;text-transform:uppercase;margin-bottom:4px">Detalle de Horas Trabajadas y Ganancia por Día (Normal y Extra Separadas)</div>
+          <table style="font-size:11px">
+            <thead>
+              <tr>
+                <th>Fecha</th>
+                <th>Marcaciones</th>
+                <th style="text-align:right">Hs. Normales</th>
+                <th style="text-align:right">Ganancia Normal</th>
+                <th style="text-align:right;color:#1d4ed8">Hs. Extras</th>
+                <th style="text-align:right;color:#1d4ed8">Ganancia Extra</th>
+                <th style="text-align:right">Total Día</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${days
+                .map((d) => {
+                  const dayTotal = (d.normGs || 0) + (d.extGs || 0);
+                  return `<tr>
+                    <td style="white-space:nowrap">${escapeHtml(formatDateDMY(d.date))}</td>
+                    <td style="font-size:10.5px;color:#475569">${escapeHtml(d.marksSummary || '—')}</td>
+                    <td style="text-align:right;white-space:nowrap">${escapeHtml(fmtHMS(d.normSec))}</td>
+                    <td style="text-align:right;white-space:nowrap;font-weight:600">${escapeHtml(fmtGs(d.normGs))}</td>
+                    <td style="text-align:right;white-space:nowrap;color:#1d4ed8">${escapeHtml(fmtHMS(d.extSec))}</td>
+                    <td style="text-align:right;white-space:nowrap;color:#1d4ed8;font-weight:600">${escapeHtml(fmtGs(d.extGs))}</td>
+                    <td style="text-align:right;white-space:nowrap;font-weight:800">${escapeHtml(fmtGs(dayTotal))}</td>
+                  </tr>`;
+                })
+                .join('')}
+              <tr style="background:#f1f5f9;font-weight:800">
+                <td colspan="2">TOTAL HORAS Y GANANCIA (${days.length} día${days.length === 1 ? '' : 's'})</td>
+                <td style="text-align:right;white-space:nowrap">${escapeHtml(fmtHMS(p.normalSec))}</td>
+                <td style="text-align:right;white-space:nowrap">${escapeHtml(fmtGs(p.normalSubtotal))}</td>
+                <td style="text-align:right;white-space:nowrap;color:#1d4ed8">${escapeHtml(fmtHMS(p.extraSec))}</td>
+                <td style="text-align:right;white-space:nowrap;color:#1d4ed8">${escapeHtml(fmtGs(p.extraSubtotal))}</td>
+                <td style="text-align:right;white-space:nowrap">${escapeHtml(fmtGs(totalEarnedHours))}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>`
+      : '';
+
+  const prevLabel =
+    p.previousBalance > 0
+      ? 'Saldo Anterior a Favor (+)'
+      : p.previousBalance < 0
+        ? 'Saldo Anterior en Contra / Anticipo (−)'
+        : 'Saldo Anterior';
+
+  const balanceRowHtml =
+    remainingBalance > 0
+      ? `<tr style="background:#dcfce7;color:#166534;font-weight:900">
+          <td>SALDO A FAVOR DEL FUNCIONARIO (pendiente para próximo pago)</td>
+          <td style="text-align:right">+ ${escapeHtml(fmtGs(remainingBalance))}</td>
+        </tr>`
+      : remainingBalance < 0
+        ? `<tr style="background:#fee2e2;color:#b91c1c;font-weight:900">
+            <td>SALDO EN CONTRA / ANTICIPO (a descontar en próximo pago)</td>
+            <td style="text-align:right">${escapeHtml(fmtGs(remainingBalance))}</td>
+          </tr>`
+        : `<tr style="background:#eff6ff;color:#1d4ed8;font-weight:900">
+            <td>SALDO FINAL (SALDADO COMPLETAMENTE)</td>
+            <td style="text-align:right">0 Gs.</td>
+          </tr>`;
+
   const bodyHtml = `
-    <p style="font-size:12px;margin-bottom:8px">
+    <p style="font-size:12px;margin-bottom:8px;line-height:1.5">
       <strong>Funcionario:</strong> ${escapeHtml(empName)} &nbsp;|&nbsp;
       <strong>C.I.:</strong> ${escapeHtml(empCi)} &nbsp;|&nbsp;
       <strong>Sector:</strong> ${escapeHtml(sector)}<br/>
-      <strong>Período liquidado:</strong> ${escapeHtml(c.periodStart)} al ${escapeHtml(c.periodEnd)} (${c.daysCount} días con marcación)
+      <strong>Período trabajado:</strong> ${escapeHtml(formatDateDMY(p.periodStart))} al ${escapeHtml(formatDateDMY(p.periodEnd))} (${p.daysCount} día${p.daysCount === 1 ? '' : 's'}) &nbsp;|&nbsp;
+      <strong>Pagado en fecha:</strong> ${escapeHtml(formatDateDMY(paidDate))}
     </p>
-    <table>
-      <thead><tr><th>Concepto</th><th style="text-align:right">Importe (Gs.)</th></tr></thead>
-      <tbody>
-        ${fmtGsRow(`Horas Normales: ${fmtHMS(c.normalSec)} (${fmtHoursDec(c.normalSec)}) × ${fmtGs(c.hourlyRate)}/h`, c.normalSubtotal)}
-        ${fmtGsRow(`Horas Extras (+${c.overtimePct}%): ${fmtHMS(c.extraSec)} (${fmtHoursDec(c.extraSec)}) × ${fmtGs(c.extraUnitRate)}/h`, c.extraSubtotal)}
-        ${fmtGsRow('Saldo Anterior Pendiente', c.previousBalance)}
-        ${fmtGsRow(c.ipsDeduction > 0 ? 'Descuento IPS' : 'Descuento IPS (SIN IPS)', -c.ipsDeduction)}
-        ${fmtGsRow('TOTAL NETO A PAGAR', c.netTotal, true)}
-      </tbody>
-    </table>`;
-  const plainTextSummary = `CARL PETERS — Recibo de Salario\nFuncionario: ${empName} (C.I. ${empCi})\nSector: ${sector}\nPeríodo: ${c.periodStart} al ${c.periodEnd}\n• Normales (${fmtHoursDec(c.normalSec)}): ${fmtGs(c.normalSubtotal)}\n• Extras +${c.overtimePct}% (${fmtHoursDec(c.extraSec)}): ${fmtGs(c.extraSubtotal)}\n• Saldo Anterior: ${fmtGs(c.previousBalance)}\n• Descuento IPS: -${fmtGs(c.ipsDeduction)}\nTOTAL NETO: ${fmtGs(c.netTotal)}`;
+    ${dayTableHtml}
+    <div style="margin-top:14px">
+      <div style="font-size:12px;font-weight:800;color:#0f172a;text-transform:uppercase;margin-bottom:4px">Resumen de Ganancia, Anticipo, Pago en Fecha y Saldo</div>
+      <table>
+        <thead><tr><th>Concepto</th><th style="text-align:right">Importe (Gs.)</th></tr></thead>
+        <tbody>
+          ${fmtGsRow(`Ganancia Horas Normales: ${fmtHMS(p.normalSec)} (${fmtHoursDec(p.normalSec)}) × ${fmtGs(p.hourlyRate)}/h`, p.normalSubtotal)}
+          ${fmtGsRow(`Ganancia Horas Extras (+${p.overtimePct}%): ${fmtHMS(p.extraSec)} (${fmtHoursDec(p.extraSec)}) × ${fmtGs(extraUnitRate)}/h`, p.extraSubtotal)}
+          ${fmtGsRow('TOTAL GANADO EN HORAS (Normal + Extra)', totalEarnedHours, true)}
+          ${fmtGsRow(prevLabel, p.previousBalance)}
+          <tr style="${advanceAmount > 0 ? 'background:#fffbeb;color:#b45309;font-weight:700' : ''}">
+            <td>Anticipo Manual Descontado (−)</td>
+            <td style="text-align:right;font-weight:700">${advanceAmount > 0 ? `- ${escapeHtml(fmtGs(advanceAmount))}` : '0 Gs.'}</td>
+          </tr>
+          ${fmtGsRow(p.ipsDeduction > 0 ? 'Descuento IPS (−)' : 'Descuento IPS (SIN IPS)', -p.ipsDeduction)}
+          ${fmtGsRow('TOTAL NETO A COBRAR', p.netTotal, true)}
+          <tr style="background:#f0fdf4;font-weight:900;font-size:13px">
+            <td>💵 PAGADO EN FECHA ${escapeHtml(formatDateDMY(paidDate))}</td>
+            <td style="text-align:right;color:#15803d">${escapeHtml(fmtGs(paidAmount))}</td>
+          </tr>
+          ${balanceRowHtml}
+        </tbody>
+      </table>
+    </div>`;
+
+  const balPlain =
+    remainingBalance > 0
+      ? `SALDO A FAVOR: +${fmtGs(remainingBalance)}`
+      : remainingBalance < 0
+        ? `SALDO EN CONTRA (ANTICIPO): ${fmtGs(remainingBalance)}`
+        : 'SALDO FINAL: 0 Gs. (Saldado)';
+
+  const plainTextSummary = `CARL PETERS — Hoja de Pago de Salario\nFuncionario: ${empName} (C.I. ${empCi})\nSector: ${sector}\nPeríodo: ${formatDateDMY(p.periodStart)} al ${formatDateDMY(p.periodEnd)} (${p.daysCount}d)\n• Hs. Normales (${fmtHMS(p.normalSec)}): ${fmtGs(p.normalSubtotal)}\n• Hs. Extras +${p.overtimePct}% (${fmtHMS(p.extraSec)}): ${fmtGs(p.extraSubtotal)}\n• Total Ganado en Horas: ${fmtGs(totalEarnedHours)}\n• Saldo Anterior: ${fmtGs(p.previousBalance)}\n• Anticipo Manual: -${fmtGs(advanceAmount)}\n• Descuento IPS: -${fmtGs(p.ipsDeduction)}\n• TOTAL NETO A COBRAR: ${fmtGs(p.netTotal)}\n• PAGADO EN FECHA ${formatDateDMY(paidDate)}: ${fmtGs(paidAmount)}\n• ${balPlain}`;
+
   return {
-    title: 'RECIBO OFICIAL DE LIQUIDACIÓN DE SALARIO',
-    subtitle: `${empName} — C.I. ${empCi} (${sector})`,
+    title: 'HOJA OFICIAL DE PAGO DE SALARIO',
+    subtitle: `${empName} — C.I. ${empCi} (${sector}) • Pagado el ${formatDateDMY(paidDate)}`,
     companyLogo: state.companyLogo,
     bodyHtml,
     plainTextSummary,
     showSignatures: true,
   };
+}
+
+function buildSalaryReceiptDoc(): ReceiptDocument {
+  const c = getCurrentSalaryCalc();
+  return buildSalaryReceiptDocFromPayroll({
+    id: 'preview',
+    type: 'salary',
+    employeeId: c.emp?.id || '',
+    ownerUid: c.emp?.ownerUid || '',
+    empName: c.emp?.name || 'Funcionario',
+    empCi: c.emp?.ci || '—',
+    sector: c.emp?.sector || '—',
+    periodStart: c.periodStart,
+    periodEnd: c.periodEnd,
+    daysCount: c.daysCount,
+    normalSec: c.normalSec,
+    extraSec: c.extraSec,
+    hourlyRate: c.hourlyRate,
+    overtimePct: c.overtimePct,
+    normalSubtotal: c.normalSubtotal,
+    extraSubtotal: c.extraSubtotal,
+    previousBalance: c.previousBalance,
+    advanceAmount: c.advanceAmount,
+    ipsDeduction: c.ipsDeduction,
+    netTotal: c.netTotal,
+    ipsApplied: c.applyIps,
+    paidDate: c.paidDate,
+    paidAmount: c.paidAmount,
+    remainingBalance: c.remainingBalance,
+    dayDetails: c.dayDetails,
+    summary: '',
+  });
+}
+
+function openPaySheetModal(docObj: ReceiptDocument, filename: string, modalTitle: string): void {
+  activePaySheetDoc = docObj;
+  activePaySheetFilename = filename;
+  const modal = $('paySheetModal');
+  const titleEl = $('paySheetModalTitle');
+  const bodyEl = $('paySheetPreviewBody');
+  const waBtn = $<HTMLAnchorElement>('paySheetWaBtn');
+  if (titleEl) titleEl.textContent = modalTitle;
+  if (bodyEl) bodyEl.innerHTML = renderPrintableReceipt(docObj);
+  if (waBtn) waBtn.href = buildWhatsappUrls(docObj.plainTextSummary).anyContactUrl;
+  modal?.classList.remove('hidden');
+}
+
+function closePaySheetModal(): void {
+  $('paySheetModal')?.classList.add('hidden');
+}
+
+function printActivePaySheet(): void {
+  if (!activePaySheetDoc) return;
+  triggerPrintReceipt(activePaySheetDoc);
+}
+
+function downloadActivePaySheetPdf(): void {
+  if (!activePaySheetDoc) return;
+  downloadReceiptHtmlForPdf(activePaySheetFilename, activePaySheetDoc);
+  showToast('Hoja descargada lista para guardar como PDF', 'ok');
+}
+
+function openSalarySheetPreview(): void {
+  const c = getCurrentSalaryCalc();
+  const slug = (c.emp?.name || 'salario').replace(/[^a-zA-Z0-9]+/g, '_');
+  openPaySheetModal(
+    buildSalaryReceiptDoc(),
+    `Hoja_Pago_${slug}_${c.paidDate}.html`,
+    `📄 Vista Previa — Hoja de Pago (${c.emp?.name || 'Funcionario'})`
+  );
+}
+
+function openHistoricalPayrollSheet(payrollId: string): void {
+  const p = state.payrolls.find((item) => item.id === payrollId);
+  if (!p) {
+    showToast('Liquidación no encontrada', 'err');
+    return;
+  }
+  const slug = (p.empName || 'salario').replace(/[^a-zA-Z0-9]+/g, '_');
+  const dt = p.paidDate || p.periodEnd || todayStr();
+  openPaySheetModal(
+    buildSalaryReceiptDocFromPayroll(p),
+    `Hoja_Pago_${slug}_${dt}.html`,
+    `📄 Hoja de Pago — ${p.empName} (${formatDateDMY(dt)})`
+  );
 }
 
 function printSalaryReceipt(): void {
@@ -2603,25 +2988,329 @@ function printSalaryReceipt(): void {
 function downloadSalaryPdf(): void {
   const c = getCurrentSalaryCalc();
   const slug = (c.emp?.name || 'salario').replace(/[^a-zA-Z0-9]+/g, '_');
-  downloadReceiptHtmlForPdf(`Recibo_Salario_${slug}_${todayStr()}.html`, buildSalaryReceiptDoc());
-  showToast('Recibo listo para guardar como PDF (abre el archivo y presiona Imprimir / Guardar PDF)', 'ok');
+  downloadReceiptHtmlForPdf(`Hoja_Pago_${slug}_${c.paidDate}.html`, buildSalaryReceiptDoc());
+  showToast('Hoja de pago lista para guardar como PDF (abre el archivo y presiona Imprimir / Guardar PDF)', 'ok');
+}
+
+function normalizeSearchText(text: string): string {
+  return (text || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function syncPayHistEmpDropdown(): void {
+  const sel = $<HTMLSelectElement>('payHistEmp');
+  if (!sel) return;
+  const prev = sel.value;
+  const byKey = new Map<string, { id: string; label: string; name: string }>();
+  for (const e of state.employees) {
+    byKey.set(e.id, { id: e.id, name: e.name, label: `${e.name} — ${e.ci} (${e.sector})` });
+  }
+  for (const p of state.payrolls) {
+    if (p.employeeId && !byKey.has(p.employeeId)) {
+      byKey.set(p.employeeId, {
+        id: p.employeeId,
+        name: p.empName,
+        label: `${p.empName} — ${p.empCi || '—'} (${p.sector || '—'})`,
+      });
+    }
+  }
+  const sorted = Array.from(byKey.values()).sort((a, b) => a.name.localeCompare(b.name));
+  sel.innerHTML =
+    `<option value="">Todos los empleados</option>` +
+    sorted.map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.label)}</option>`).join('');
+  if (prev && byKey.has(prev)) sel.value = prev;
+}
+
+function getFilteredPayrollHistory(): {
+  items: PayrollLiquidationDoc[];
+  searchRaw: string;
+  empId: string;
+  empLabel: string;
+  from: string;
+  to: string;
+} {
+  const searchRaw = ($<HTMLInputElement>('payHistSearch')?.value || '').trim();
+  const searchNorm = normalizeSearchText(searchRaw);
+  const empSel = $<HTMLSelectElement>('payHistEmp');
+  const empId = empSel?.value || '';
+  const from = ($<HTMLInputElement>('payHistFrom')?.value || '').trim();
+  const to = ($<HTMLInputElement>('payHistTo')?.value || '').trim();
+
+  const items = state.payrolls.filter((p) => {
+    if (empId && p.employeeId !== empId) return false;
+    if (searchNorm) {
+      const hay = normalizeSearchText(`${p.empName} ${p.empCi} ${p.sector}`);
+      if (!hay.includes(searchNorm)) return false;
+    }
+    const pDate = p.paidDate || p.periodEnd || '';
+    if (from && pDate && pDate < from) return false;
+    if (to && pDate && pDate > to) return false;
+    return true;
+  });
+
+  let empLabel = 'Todos los empleados';
+  if (empId) {
+    const found =
+      state.employees.find((e) => e.id === empId)?.name ||
+      items[0]?.empName ||
+      empSel?.selectedOptions[0]?.textContent ||
+      'Empleado';
+    empLabel = found;
+  } else if (searchRaw) {
+    empLabel = `Búsqueda "${searchRaw}"`;
+  }
+
+  return { items, searchRaw, empId, empLabel, from, to };
+}
+
+function onPayHistSearchInput(): void {
+  const empSel = $<HTMLSelectElement>('payHistEmp');
+  if (empSel && empSel.value) empSel.value = '';
+  renderPayrollHistory();
+}
+
+function onPayHistEmpSelect(): void {
+  const searchEl = $<HTMLInputElement>('payHistSearch');
+  if (searchEl && searchEl.value) searchEl.value = '';
+  renderPayrollHistory();
+}
+
+function clearPayrollHistoryFilters(): void {
+  const s = $<HTMLInputElement>('payHistSearch');
+  const e = $<HTMLSelectElement>('payHistEmp');
+  const f = $<HTMLInputElement>('payHistFrom');
+  const t = $<HTMLInputElement>('payHistTo');
+  if (s) s.value = '';
+  if (e) e.value = '';
+  if (f) f.value = '';
+  if (t) t.value = '';
+  renderPayrollHistory();
+}
+
+function openPayrollHistoryExtractSheet(): void {
+  const { items, empLabel, from, to } = getFilteredPayrollHistory();
+  if (!items.length) {
+    showToast('No hay pagos en el historial con el filtro actual', 'info');
+    return;
+  }
+
+  let totNormSec = 0;
+  let totExtSec = 0;
+  let totNormGs = 0;
+  let totExtGs = 0;
+  let totAdv = 0;
+  let totIps = 0;
+  let totNet = 0;
+  let totPaid = 0;
+
+  const rowsHtml = items
+    .map((p) => {
+      const paidDate = p.paidDate || p.periodEnd || '';
+      const adv = Math.max(0, Math.round(Number(p.advanceAmount || 0)));
+      const paidAmt = typeof p.paidAmount === 'number' ? p.paidAmount : Math.max(0, p.netTotal);
+      const remBal = typeof p.remainingBalance === 'number' ? p.remainingBalance : p.netTotal - paidAmt;
+      totNormSec += p.normalSec || 0;
+      totExtSec += p.extraSec || 0;
+      totNormGs += p.normalSubtotal || 0;
+      totExtGs += p.extraSubtotal || 0;
+      totAdv += adv;
+      totIps += p.ipsDeduction || 0;
+      totNet += p.netTotal || 0;
+      totPaid += paidAmt;
+
+      const balText =
+        remBal > 0 ? `+${fmtGs(remBal)} (A favor)` : remBal < 0 ? `${fmtGs(remBal)} (Anticipo)` : 'Saldado';
+      return `<tr>
+        <td style="white-space:nowrap"><strong>${escapeHtml(formatDateDMY(paidDate))}</strong><div style="font-size:10px;color:#475569">${escapeHtml(formatDateDMY(p.periodStart))} → ${escapeHtml(formatDateDMY(p.periodEnd))}</div></td>
+        <td><strong>${escapeHtml(p.empName)}</strong><div style="font-size:10px;color:#475569">${escapeHtml(p.empCi || '—')} • ${escapeHtml(p.sector)}</div></td>
+        <td style="text-align:right;white-space:nowrap">${escapeHtml(fmtHoursDec(p.normalSec))} / <span style="color:#1d4ed8">${escapeHtml(fmtHoursDec(p.extraSec))}</span></td>
+        <td style="text-align:right;white-space:nowrap;color:#b45309">${adv > 0 ? `-${escapeHtml(fmtGs(adv))}` : '0 Gs.'}</td>
+        <td style="text-align:right;white-space:nowrap">${escapeHtml(fmtGs(p.netTotal))}</td>
+        <td style="text-align:right;white-space:nowrap;font-weight:800;color:#15803d">${escapeHtml(fmtGs(paidAmt))}</td>
+        <td style="text-align:right;white-space:nowrap;font-weight:700">${escapeHtml(balText)}</td>
+      </tr>`;
+    })
+    .join('');
+
+  const rangeLabel =
+    from || to
+      ? `${from ? formatDateDMY(from) : 'Inicio'} al ${to ? formatDateDMY(to) : 'Hoy'}`
+      : 'Todo el historial';
+
+  const bodyHtml = `
+    <p style="font-size:12px;margin-bottom:10px;line-height:1.5">
+      <strong>Extracto por Empleado:</strong> ${escapeHtml(empLabel)} &nbsp;|&nbsp;
+      <strong>Rango de fechas:</strong> ${escapeHtml(rangeLabel)} &nbsp;|&nbsp;
+      <strong>Pagos registrados:</strong> ${items.length}
+    </p>
+    <table style="font-size:11px">
+      <thead>
+        <tr>
+          <th>Pagado en Fecha / Período</th>
+          <th>Empleado</th>
+          <th style="text-align:right">Norm / Extra</th>
+          <th style="text-align:right">Anticipo</th>
+          <th style="text-align:right">Ganado Neto</th>
+          <th style="text-align:right">Cobrado (Pagado)</th>
+          <th style="text-align:right">Saldo</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rowsHtml}
+        <tr style="background:#f1f5f9;font-weight:900">
+          <td colspan="2">TOTALES DEL EXTRACTO (${items.length} pago${items.length === 1 ? '' : 's'})</td>
+          <td style="text-align:right;white-space:nowrap">${escapeHtml(fmtHoursDec(totNormSec))} / ${escapeHtml(fmtHoursDec(totExtSec))}</td>
+          <td style="text-align:right;white-space:nowrap;color:#b45309">-${escapeHtml(fmtGs(totAdv))}</td>
+          <td style="text-align:right;white-space:nowrap">${escapeHtml(fmtGs(totNet))}</td>
+          <td style="text-align:right;white-space:nowrap;color:#15803d">${escapeHtml(fmtGs(totPaid))}</td>
+          <td style="text-align:right">—</td>
+        </tr>
+      </tbody>
+    </table>
+    <div style="margin-top:12px">
+      <table>
+        <thead><tr><th>Resumen Acumulado del Extracto</th><th style="text-align:right">Total (Gs.)</th></tr></thead>
+        <tbody>
+          ${fmtGsRow(`Total Ganado Horas Normales (${fmtHMS(totNormSec)})`, totNormGs)}
+          ${fmtGsRow(`Total Ganado Horas Extras (${fmtHMS(totExtSec)})`, totExtGs)}
+          ${fmtGsRow('Total Anticipos Descontados', -totAdv)}
+          ${fmtGsRow('Total IPS Descontado', -totIps)}
+          ${fmtGsRow('TOTAL GANADO NETO ACUMULADO', totNet, true)}
+          <tr style="background:#f0fdf4;font-weight:900;font-size:13px">
+            <td>💵 TOTAL COBRADO / PAGADO EN EL PERÍODO</td>
+            <td style="text-align:right;color:#15803d">${escapeHtml(fmtGs(totPaid))}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>`;
+
+  const plainTextSummary = `CARL PETERS — Extracto Histórico por Empleado\nEmpleado/Filtro: ${empLabel}\nRango: ${rangeLabel}\nPagos: ${items.length}\n• Hs. Normales: ${fmtHoursDec(totNormSec)} (${fmtGs(totNormGs)})\n• Hs. Extras: ${fmtHoursDec(totExtSec)} (${fmtGs(totExtGs)})\n• Anticipos: -${fmtGs(totAdv)}\n• Total Ganado Neto: ${fmtGs(totNet)}\n• TOTAL COBRADO / PAGADO: ${fmtGs(totPaid)}`;
+
+  const slug = empLabel.replace(/[^a-zA-Z0-9]+/g, '_');
+  openPaySheetModal(
+    {
+      title: `EXTRACTO POR EMPLEADO — ${empLabel.toUpperCase()}`,
+      subtitle: `Historial de pagos cobrados • ${rangeLabel} (${items.length} registro${items.length === 1 ? '' : 's'})`,
+      companyLogo: state.companyLogo,
+      bodyHtml,
+      plainTextSummary,
+      showSignatures: true,
+    },
+    `Extracto_Pagos_${slug}_${todayStr()}.html`,
+    `📋 Extracto por Empleado — ${empLabel}`
+  );
 }
 
 function renderPayrollHistory(): void {
+  syncPayHistEmpDropdown();
   const body = $('payHistBody');
   if (!body) return;
-  const rows = state.payrolls.slice(0, 20).map((p) => `<tr>
-    <td>${escapeHtml(p.periodStart)} → ${escapeHtml(p.periodEnd)} <span class="pill-ok">${p.type === 'legal' ? 'Legal' : 'Salario'}</span></td>
-    <td><strong>${escapeHtml(p.empName)}</strong></td>
-    <td>${escapeHtml(p.sector)}</td>
-    <td>${fmtGs(p.normalSubtotal)}</td>
-    <td>${fmtGs(p.extraSubtotal)}</td>
-    <td style="color:#dc2626">${p.ipsDeduction > 0 ? `- ${fmtGs(p.ipsDeduction)}` : '0 Gs.'}</td>
-    <td><strong>${fmtGs(p.netTotal)}</strong></td>
-  </tr>`);
+
+  const { items, empLabel, from, to } = getFilteredPayrollHistory();
+
+  let totNormSec = 0;
+  let totExtSec = 0;
+  let totNet = 0;
+  let totAdv = 0;
+  let totPaid = 0;
+
+  for (const p of items) {
+    totNormSec += p.normalSec || 0;
+    totExtSec += p.extraSec || 0;
+    totNet += p.netTotal || 0;
+    totAdv += Math.max(0, Math.round(Number(p.advanceAmount || 0)));
+    totPaid += typeof p.paidAmount === 'number' ? p.paidAmount : Math.max(0, p.netTotal);
+  }
+
+  const rangeText =
+    from || to
+      ? ` • Del ${from ? formatDateDMY(from) : 'Inicio'} al ${to ? formatDateDMY(to) : 'Hoy'}`
+      : ' • Todas las fechas';
+
+  const setTxt = (id: string, val: string) => {
+    const el = $(id);
+    if (el) el.textContent = val;
+  };
+  setTxt('payHistExtractTitle', `Extracto por Empleado: ${empLabel}${rangeText}`);
+  setTxt('payHistCount', `${items.length} pago${items.length === 1 ? '' : 's'}`);
+  setTxt('payHistHours', `Norm: ${fmtHoursDec(totNormSec)} • Ext: ${fmtHoursDec(totExtSec)}`);
+  setTxt('payHistTotNet', fmtGs(totNet));
+  setTxt('payHistTotAdv', `Anticipos: ${fmtGs(totAdv)}`);
+  setTxt('payHistTotPaid', fmtGs(totPaid));
+
+  const lastBalEl = $('payHistLastBal');
+  const lastDateEl = $('payHistLastDate');
+  if (items.length > 0) {
+    const latest = items[0];
+    const latestPaidAmt =
+      typeof latest.paidAmount === 'number' ? latest.paidAmount : Math.max(0, latest.netTotal);
+    const latestRem =
+      typeof latest.remainingBalance === 'number'
+        ? latest.remainingBalance
+        : latest.netTotal - latestPaidAmt;
+    if (lastBalEl) {
+      if (latestRem > 0) {
+        lastBalEl.textContent = `+${fmtGs(latestRem)} (A favor)`;
+        lastBalEl.style.color = '#16a34a';
+      } else if (latestRem < 0) {
+        lastBalEl.textContent = `${fmtGs(latestRem)} (Anticipo)`;
+        lastBalEl.style.color = '#dc2626';
+      } else {
+        lastBalEl.textContent = 'Saldado (0 Gs.)';
+        lastBalEl.style.color = '#0f172a';
+      }
+    }
+    if (lastDateEl) {
+      lastDateEl.textContent = `Último pago: ${formatDateDMY(latest.paidDate || latest.periodEnd)}`;
+    }
+  } else {
+    if (lastBalEl) {
+      lastBalEl.textContent = 'Sin registros';
+      lastBalEl.style.color = '#64748b';
+    }
+    if (lastDateEl) lastDateEl.textContent = 'Ajusta nombre o fechas';
+  }
+
+  const rows = items.slice(0, 100).map((p) => {
+    const paidDate = p.paidDate || p.periodEnd;
+    const adv = Math.max(0, Math.round(Number(p.advanceAmount || 0)));
+    const paidAmt = typeof p.paidAmount === 'number' ? p.paidAmount : Math.max(0, p.netTotal);
+    const remBal = typeof p.remainingBalance === 'number' ? p.remainingBalance : p.netTotal - paidAmt;
+    const balHtml =
+      remBal > 0
+        ? `<span class="pill-ok">+${fmtGs(remBal)} (A favor)</span>`
+        : remBal < 0
+          ? `<span class="pill-warn">${fmtGs(remBal)} (Anticipo)</span>`
+          : `<span class="pill-gray">Saldado</span>`;
+    const advHtml =
+      adv > 0
+        ? `<div style="font-size:10.5px;color:#b45309;font-weight:700">Anticipo: -${fmtGs(adv)}</div>`
+        : '';
+    return `<tr>
+      <td>
+        <div><strong>${escapeHtml(formatDateDMY(paidDate))}</strong> <span class="pill-blue">${p.type === 'legal' ? 'Legal' : 'Salario'}</span></div>
+        <div style="font-size:10.5px;color:#64748b">${escapeHtml(formatDateDMY(p.periodStart))} → ${escapeHtml(formatDateDMY(p.periodEnd))}</div>
+      </td>
+      <td><strong>${escapeHtml(p.empName)}</strong><div style="font-size:10.5px;color:#64748b">C.I. ${escapeHtml(p.empCi || '—')} • ${escapeHtml(p.sector)}</div></td>
+      <td style="white-space:nowrap;font-size:11.5px">
+        <div>Norm: <strong>${escapeHtml(fmtHoursDec(p.normalSec))}</strong></div>
+        <div style="color:#1d4ed8">Ext: <strong>${escapeHtml(fmtHoursDec(p.extraSec))}</strong></div>
+      </td>
+      <td>
+        <div><strong>${fmtGs(p.netTotal)}</strong></div>
+        ${advHtml}
+      </td>
+      <td style="color:#15803d;font-weight:800">${fmtGs(paidAmt)}</td>
+      <td>${balHtml}</td>
+      <td><button type="button" class="btn btn-pri btn-sm" onclick="openHistoricalPayrollSheet('${escapeHtml(p.id)}')">📄 Ver Hoja</button></td>
+    </tr>`;
+  });
   body.innerHTML = rows.length
     ? rows.join('')
-    : `<tr><td colspan="7" style="text-align:center;color:#64748b;padding:14px">Sin liquidaciones cerradas todavía.</td></tr>`;
+    : `<tr><td colspan="7" style="text-align:center;color:#64748b;padding:14px">No se encontraron pagos para este filtro de empleado / fechas.</td></tr>`;
 }
 
 // === RRHH SUB 2: CALCULADORA LEGAL PARAGUAY ===
@@ -3540,6 +4229,7 @@ function refreshPulledSalaryHoursSilently(): void {
   let daysCount = 0;
   const pulledDates: string[] = [];
   const pulledMarkIds: string[] = [];
+  const dayDetails: PayrollDayDetail[] = [];
 
   for (const mk of openMarks) {
     const hasAnyPunch = Boolean(
@@ -3559,6 +4249,14 @@ function refreshPulledSalaryHoursSilently(): void {
       daysCount++;
       normalSec += normSec;
       extraSec += extSec;
+      dayDetails.push({
+        date: mk.date,
+        marksSummary: buildMarkCompactSummary(mk),
+        normSec,
+        extSec,
+        normGs: 0,
+        extGs: 0,
+      });
     }
   }
 
@@ -3577,9 +4275,10 @@ function refreshPulledSalaryHoursSilently(): void {
       daysCount,
       normalSec,
       extraSec,
-      previousBalance: Number(emp.carryOverBalance || 0),
+      previousBalance: Math.round(Number(emp.carryOverBalance || 0)),
       pulledDates,
       pulledMarkIds,
+      dayDetails,
     };
     const rangeInfo = $('payRangeInfo');
     const periodBadge = $('payPeriodBadge');
@@ -5196,6 +5895,16 @@ function renderMob(): void {
 
   if (mNorm) mNorm.textContent = fmtHMS(normSec);
   if (mExt) mExt.textContent = fmtHMS(extSec);
+
+  const ringCirc = 144.51;
+  const dayCapSec = (typeof state.rules.wd === 'number' && state.rules.wd >= 1 ? state.rules.wd : 8) * 3600;
+  const normRatio = normSec > 0 ? Math.min(1, Math.max(0.06, normSec / dayCapSec)) : 0;
+  const extRatio = extSec > 0 ? Math.min(1, Math.max(0.08, extSec / dayCapSec)) : 0;
+  const normRing = $('mNormRing');
+  const extRing = $('mExtRing');
+  if (normRing) normRing.setAttribute('stroke-dashoffset', (ringCirc * (1 - normRatio)).toFixed(2));
+  if (extRing) extRing.setAttribute('stroke-dashoffset', (ringCirc * (1 - extRatio)).toFixed(2));
+
   if (userMarqueeText && userMarqueeText.textContent !== emp.name) {
     userMarqueeText.textContent = emp.name;
   }
@@ -5203,7 +5912,7 @@ function renderMob(): void {
   if (nightBanner) {
     if (isOvernightAnchored) {
       nightBanner.classList.remove('hidden');
-      nightBanner.textContent = `🌙 Turno nocturno abierto desde ${dateStr} — marca tu salida para cerrarlo; luego se iniciará el día de hoy.`;
+      nightBanner.textContent = `⚠️ Turno nocturno abierto desde ${dateStr} — marca tu salida para cerrarlo; luego se iniciará el día de hoy.`;
     } else {
       nightBanner.classList.add('hidden');
       nightBanner.textContent = '';
@@ -5258,6 +5967,56 @@ function renderMob(): void {
   }
 }
 
+let mobWeekOffset = 0;
+
+function setMobWeekPreset(offset: number): void {
+  mobWeekOffset = offset;
+  const rangeEl = $<HTMLSelectElement>('hRange');
+  if (rangeEl) rangeEl.value = 'WEEK';
+  renderMobHours();
+}
+
+function onMobRangeSelectChange(): void {
+  const range = $<HTMLSelectElement>('hRange')?.value || 'WEEK';
+  if (range === 'WEEK') mobWeekOffset = 0;
+  renderMobHours();
+}
+
+function shiftMobHoursNav(delta: number): void {
+  const rangeEl = $<HTMLSelectElement>('hRange');
+  const range = rangeEl?.value || 'WEEK';
+  if (range === 'WEEK') {
+    mobWeekOffset += delta;
+    renderMobHours();
+    return;
+  }
+  const monthEl = $<HTMLInputElement>('hMonth');
+  const cur = monthEl?.value || currentMonthStr();
+  const [yStr, mStr] = cur.split('-');
+  const dt = new Date(Number(yStr) || new Date().getFullYear(), (Number(mStr) || 1) - 1 + delta, 1);
+  if (monthEl) {
+    monthEl.value = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+  }
+  renderMobHours();
+}
+
+function buildSegmentedProgressHtml(ratio: number, tone: 'teal' | 'green'): string {
+  const totalBlocks = 6;
+  const clamped = Math.max(0, Math.min(1, ratio));
+  const filledExact = clamped * totalBlocks;
+  let html = '';
+  for (let i = 0; i < totalBlocks; i++) {
+    let cls = `${tone}-off`;
+    if (filledExact >= i + 0.75) {
+      cls = `${tone}-on`;
+    } else if (filledExact > i + 0.05) {
+      cls = `${tone}-mid`;
+    }
+    html += `<div class="mh-seg ${cls}"></div>`;
+  }
+  return html;
+}
+
 function renderMobHours(): void {
   const emp = getActiveMobEmployee();
   if (!emp) return;
@@ -5266,17 +6025,23 @@ function renderMobHours(): void {
   if (monthEl && !monthEl.value) monthEl.value = currentMonthStr();
   const month = monthEl?.value || currentMonthStr();
 
-  const dates = range === 'WEEK' ? getCurrentWeekDates() : getMonthDates(month, range);
+  const baseWeek = getCurrentWeekDates();
+  const activeWeekDates = baseWeek.map((d) => shiftDateStr(d, mobWeekOffset * 7));
+  const dates = range === 'WEEK' ? activeWeekDates : getMonthDates(month, range);
   const today = todayStr();
   const yesterday = shiftDateStr(today, -1);
 
   let sumNorm = 0;
   let sumExt = 0;
   const items: string[] = [];
+  const dayStats = new Map<string, { workedSec: number; normSec: number; extSec: number }>();
 
   for (const d of dates) {
     const isClosedDay = Boolean(emp.lastClosedDate && d <= emp.lastClosedDate);
-    if (isClosedDay) continue;
+    if (isClosedDay) {
+      dayStats.set(d, { workedSec: 0, normSec: 0, extSec: 0 });
+      continue;
+    }
     const mk = state.marks[makeMarkDocId(emp.id, d)];
     const hasAny = Boolean(
       mk && (mk.e1 || mk.s2 || mk.e3 || mk.s4 || (mk.extraPunches && mk.extraPunches.length))
@@ -5287,6 +6052,7 @@ function renderMobHours(): void {
       state.rules,
       d === today || d === yesterday
     );
+    dayStats.set(d, { workedSec, normSec, extSec });
     sumNorm += normSec;
     sumExt += extSec;
     if (hasAny && mk) {
@@ -5363,6 +6129,85 @@ function renderMobHours(): void {
   setTxt('hNorm', fmtHMS(sumNorm));
   setTxt('hExt', fmtHMS(sumExt));
   setTxt('hTot', fmtHMS(sumNorm + sumExt));
+
+  // Visual presentation: card title, week calendar strip, vertical blue bars, and segmented blocks
+  const titleEl = $('mhVisualTitle');
+  if (titleEl) {
+    if (range === 'WEEK') {
+      titleEl.textContent = mobWeekOffset === -1 ? 'Horario Semanal (Pasada)' : 'Horario Semanal';
+    } else if (range === '1') {
+      titleEl.textContent = `1ra Quincena (${month})`;
+    } else if (range === '2') {
+      titleEl.textContent = `2da Quincena (${month})`;
+    } else {
+      titleEl.textContent = `Resumen Mensual (${month})`;
+    }
+  }
+
+  $('mhBtnWeekNow')?.classList.toggle('active', range === 'WEEK' && mobWeekOffset === 0);
+  $('mhBtnWeekPrev')?.classList.toggle('active', range === 'WEEK' && mobWeekOffset === -1);
+
+  const monthNamesShort = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+  const dowLabels = ['Lu', 'Ma', 'Mi', 'Ju', 'Vi', 'Sa', 'Do'];
+  const stripDates = range === 'WEEK' ? activeWeekDates : baseWeek;
+  const weekStripEl = $('mhWeekStrip');
+  if (weekStripEl) {
+    weekStripEl.innerHTML = stripDates
+      .map((d, idx) => {
+        const [yStr, mStr, dayStr] = d.split('-');
+        const mName = monthNamesShort[(Number(mStr) || 1) - 1] || '';
+        const stat = dayStats.get(d);
+        const isToday = d === today;
+        const dotCls =
+          stat && stat.extSec > 0 ? 'extra' : stat && stat.workedSec > 0 ? 'work' : '';
+        const topLbl = idx === 0 ? mName : dowLabels[idx] || '';
+        const yrHtml = idx === 0 ? `<div class="mh-day-yr">${escapeHtml(yStr)}</div>` : '';
+        return `<div class="mh-day-col${isToday ? ' is-today' : ''}">
+          <div class="mh-day-dow">${escapeHtml(topLbl)}</div>
+          <div class="mh-day-num">${escapeHtml(String(Number(dayStr) || dayStr))}</div>
+          ${yrHtml}
+          <span class="mh-day-dot ${dotCls}"></span>
+        </div>`;
+      })
+      .join('');
+  }
+
+  // 7-bar blue chart (daily in WEEK mode, 7 buckets in quincena/month mode)
+  const barSecValues: number[] = [];
+  if (range === 'WEEK') {
+    for (const d of activeWeekDates) {
+      barSecValues.push(dayStats.get(d)?.workedSec || 0);
+    }
+  } else {
+    const buckets = [0, 0, 0, 0, 0, 0, 0];
+    dates.forEach((d, idx) => {
+      const bIdx = Math.min(6, Math.floor((idx * 7) / Math.max(1, dates.length)));
+      buckets[bIdx] += dayStats.get(d)?.workedSec || 0;
+    });
+    barSecValues.push(...buckets);
+  }
+  const maxBarSec = Math.max(1, ...barSecValues);
+  const barChartEl = $('mhBarChart');
+  if (barChartEl) {
+    barChartEl.innerHTML = barSecValues
+      .map((sec) => {
+        if (sec <= 0) return `<div class="mh-bar empty" style="height:10px"></div>`;
+        const hPx = Math.max(14, Math.min(50, Math.round((sec / maxBarSec) * 50)));
+        return `<div class="mh-bar" style="height:${hPx}px" title="${escapeHtml(fmtHMS(sec))}"></div>`;
+      })
+      .join('');
+  }
+
+  const dayCap = typeof state.rules.wd === 'number' && state.rules.wd >= 1 ? state.rules.wd : 8;
+  const targetNormSec =
+    range === 'WEEK' ? dayCap * 6 * 3600 : range === 'ALL' ? dayCap * 24 * 3600 : dayCap * 12 * 3600;
+  const targetExtSec = range === 'WEEK' ? 24 * 3600 : 48 * 3600;
+
+  const normSegsEl = $('mhNormSegs');
+  const extSegsEl = $('mhExtSegs');
+  if (normSegsEl) normSegsEl.innerHTML = buildSegmentedProgressHtml(sumNorm / Math.max(1, targetNormSec), 'teal');
+  if (extSegsEl) extSegsEl.innerHTML = buildSegmentedProgressHtml(sumExt / Math.max(1, targetExtSec), 'green');
+
   const hList = $('hList');
   if (hList) {
     hList.innerHTML = items.length
@@ -5710,10 +6555,22 @@ Object.assign(window, {
   onPayEmpChange,
   onPayApplyIpsToggle,
   onPayIpsManualInput,
+  onPayPaidManualInput,
+  resetPaidAmountToAuto,
   clearSalaryForm,
   pullHoursSinceLastClose,
   recalcSalaryLive,
   liquidateAndClosePeriod,
+  openSalarySheetPreview,
+  openHistoricalPayrollSheet,
+  onPayHistSearchInput,
+  onPayHistEmpSelect,
+  clearPayrollHistoryFilters,
+  openPayrollHistoryExtractSheet,
+  renderPayrollHistory,
+  closePaySheetModal,
+  printActivePaySheet,
+  downloadActivePaySheetPdf,
   printSalaryReceipt,
   downloadSalaryPdf,
   onLegEmpChange,
@@ -5779,6 +6636,9 @@ Object.assign(window, {
   fpUp,
   fpCancel,
   renderMobHours,
+  setMobWeekPreset,
+  shiftMobHoursNav,
+  onMobRangeSelectChange,
   handleGoogleAuthToggle,
   triggerGoogleSignIn,
   openPwaShareModal,
